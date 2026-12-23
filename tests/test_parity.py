@@ -58,6 +58,9 @@ def assert_same_matrix(a, b):
 def assert_same_fitted(ours, ref):
     assert ours.vocabulary_ == ref.vocabulary_
     assert list(ours.vocabulary_.items()) == list(ref.vocabulary_.items())
+    assert [type(v) for v in ours.vocabulary_.values()] == [
+        type(v) for v in ref.vocabulary_.values()
+    ]
     np.testing.assert_array_equal(ours.get_feature_names_out(), ref.get_feature_names_out())
     ours_attrs = {k for k in vars(ours) if k.endswith("_") and not k.startswith("__")}
     ref_attrs = {k for k in vars(ref) if k.endswith("_") and not k.startswith("__")}
@@ -321,3 +324,14 @@ def test_tokenizer_fuzz():
     pat = re.compile(r"(?u)\b\w\w+\b")
     for d in corpus("fuzz") + corpus("unicode") + edge_docs() + synthetic(50):
         assert _core.tokenize(d) == pat.findall(d)
+
+
+@pytest.mark.parametrize("n_unseen", [1, 5, 2000])
+def test_transform_dict_and_table_paths(n_unseen):
+    """Small batches read the fitted dict directly; large ones build a table."""
+    docs = corpus("synthetic")
+    unseen = (held_out("synthetic") * 50)[:n_unseen]
+    for params in ({}, {"ngram_range": (1, 2), "min_df": 2}, {"max_features": 300}):
+        ours = nv.CountVectorizer(**params).fit(docs)
+        ref = sk.CountVectorizer(**params).fit(docs)
+        assert_same_matrix(ours.transform(unseen), ref.transform(unseen))

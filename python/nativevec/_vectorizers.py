@@ -12,6 +12,7 @@ implementation and emits a :class:`NativeFallbackWarning` naming the reason.
 from __future__ import annotations
 
 import warnings
+from itertools import compress
 
 import numpy as np
 import scipy.sparse as sp
@@ -85,11 +86,11 @@ class _NativeCountMixin:
 
         min_n, max_n = (int(v) for v in self.ngram_range)
 
-        fixed_terms = fixed_ids = None
+        fixed = None
         if fixed_vocab:
-            vocabulary = self.vocabulary_
-            fixed_terms = list(vocabulary.keys())
-            fixed_ids = [int(v) for v in vocabulary.values()]
+            fixed = self.vocabulary_
+            if type(fixed) is not dict:
+                fixed = dict(fixed)
 
         try:
             vocab, values, j_indices, indptr = _core.count_vocab(
@@ -101,8 +102,7 @@ class _NativeCountMixin:
                 stop_words,
                 min_n,
                 max_n,
-                fixed_terms,
-                fixed_ids,
+                fixed,
             )
         except _core.NativeUnsupported as exc:
             _fallback(name, str(exc))
@@ -142,11 +142,64 @@ class _NativeCountMixin:
         return vocabulary, _align_api_if_sparse(X)
 
 
-class CountVectorizer(_NativeCountMixin, _sktext.CountVectorizer):
+class _FastPostprocessMixin:
+    """scikit-learn's _sort_features/_limit_features without per-term bytecode.
+
+    Same results, same in-place dict mutation, same value types (int after
+    sorting, numpy int64 after pruning) and same insertion order; the O(V)
+    loops run inside C builtins (sorted, map, zip, dict.update) instead of a
+    Python for-loop, which matters once n-grams make V large.
+    """
+
+    def _sort_features(self, X, vocabulary):
+        terms = list(vocabulary)
+        old = np.fromiter(vocabulary.values(), dtype=np.intp, count=len(terms))
+        rank = dict(zip(sorted(terms), range(len(terms))))
+        new_vals = list(map(rank.__getitem__, terms))
+        vocabulary.update(zip(terms, new_vals))
+        map_index = np.empty(len(terms), dtype=X.indices.dtype)
+        map_index[old] = new_vals
+        X.indices = map_index.take(X.indices, mode="clip")
+        return X
+
+    def _limit_features(self, X, vocabulary, high=None, low=None, limit=None):
+        if high is None and low is None and limit is None:
+            return X, set()
+
+        dfs = _sktext._document_frequency(X)
+        mask = np.ones(len(dfs), dtype=bool)
+        if high is not None:
+            mask &= dfs <= high
+        if low is not None:
+            mask &= dfs >= low
+        if limit is not None and mask.sum() > limit:
+            tfs = np.asarray(X.sum(axis=0)).ravel()
+            mask_inds = (-tfs[mask]).argsort()[:limit]
+            new_mask = np.zeros(len(dfs), dtype=bool)
+            new_mask[np.where(mask)[0][mask_inds]] = True
+            mask = new_mask
+
+        new_indices = np.cumsum(mask) - 1  # maps old indices to new
+        terms = list(vocabulary)
+        old = np.fromiter(vocabulary.values(), dtype=np.intp, count=len(terms))
+        keep = mask[old]
+        kept_terms = list(compress(terms, keep.tolist()))
+        vocabulary.clear()
+        # Iterating a numpy array yields numpy int64 scalars, as in sklearn.
+        vocabulary.update(zip(kept_terms, new_indices[old[keep]]))
+        kept_indices = np.where(mask)[0]
+        if len(kept_indices) == 0:
+            raise ValueError(
+                "After pruning, no terms remain. Try a lower min_df or a higher max_df."
+            )
+        return X[:, kept_indices]
+
+
+class CountVectorizer(_NativeCountMixin, _FastPostprocessMixin, _sktext.CountVectorizer):
     __doc__ = _sktext.CountVectorizer.__doc__
 
 
-class TfidfVectorizer(_NativeCountMixin, _sktext.TfidfVectorizer):
+class TfidfVectorizer(_NativeCountMixin, _FastPostprocessMixin, _sktext.TfidfVectorizer):
     __doc__ = _sktext.TfidfVectorizer.__doc__
 
 

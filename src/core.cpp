@@ -26,8 +26,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tokenize.hpp"
-#include "vocab.hpp"
+#include "counter.hpp"
 
 namespace nb = nanobind;
 using namespace nativevec;
@@ -68,128 +67,96 @@ void fill_table(StringTable &t, nb::handle seq) {
     }
 }
 
-class Counter {
-public:
-    Counter(int min_n, int max_n) : min_n_(min_n), max_n_(max_n) { indptr_.push_back(0); }
+// Fixed vocabulary (transform, or a user-supplied vocabulary). Lookups start
+// in the Python dict itself, which costs nothing up front; once the input seen
+// so far is large relative to the vocabulary, a native table is built from
+// the dict and the rest runs without the GIL. Both give identical indices.
+struct FixedVocab {
+    PyObject *dict = nullptr;  // borrowed from the caller for the whole call
+    int64_t n_features = 0;
+    StringTable table;
+    std::vector<int32_t> ext;  // table id -> column index
+    bool table_ready = false;
 
-    StringTable vocab;
-    StringTable stop;
-    bool has_stop = false;
-    bool fixed = false;
-    std::vector<int32_t> ext;  // fixed vocabulary: internal id -> user index
-
-    void reserve_fixed() {
-        stamp_.assign(vocab.size(), 0);
-        cnt_.assign(vocab.size(), 0);
+    static int64_t check(int64_t v, int64_t n) {
+        if (v < 0 || v >= n) throw NativeUnsupported("vocabulary index out of range");
+        return v;
     }
 
-    void add_doc(std::string_view d) {
-        ++doc_no_;
-        touched_.clear();
-        toks_.clear();
-        tokenize_default(g_word_table, d.data(), d.size(), toks_);
-
-        const std::vector<std::string_view> *tk = &toks_;
-        if (has_stop) {
-            kept_.clear();
-            for (auto t : toks_)
-                if (stop.find(t) < 0) kept_.push_back(t);
-            tk = &kept_;
+    static int64_t value_index(PyObject *v, int64_t n) {
+        long long x = PyLong_AsLongLong(v);
+        if (x == -1 && PyErr_Occurred()) {
+            PyErr_Clear();
+            throw NativeUnsupported("vocabulary value is not an integer");
         }
-        const std::vector<std::string_view> &T = *tk;
-        const long n_tok = static_cast<long>(T.size());
-
-        if (max_n_ == 1) {
-            for (auto t : T) feature(t);
-        } else {
-            long lo = min_n_;
-            if (min_n_ == 1) {
-                for (auto t : T) feature(t);
-                lo = 2;
-            }
-            const long hi = std::min<long>(max_n_, n_tok);
-            for (long n = lo; n <= hi; ++n) {
-                for (long i = 0; i + n <= n_tok; ++i) {
-                    scratch_.assign(T[i].data(), T[i].size());
-                    for (long k = 1; k < n; ++k) {
-                        scratch_.push_back(' ');
-                        scratch_.append(T[i + k].data(), T[i + k].size());
-                    }
-                    feature(scratch_);
-                }
-            }
-        }
-
-        if (fixed) {
-            std::sort(touched_.begin(), touched_.end(),
-                      [this](int32_t a, int32_t b) { return ext[a] < ext[b]; });
-            for (int32_t id : touched_) {
-                indices_.push_back(ext[id]);
-                values_.push_back(static_cast<int32_t>(cnt_[id]));
-            }
-        } else {
-            std::sort(touched_.begin(), touched_.end());
-            for (int32_t id : touched_) {
-                indices_.push_back(id);
-                values_.push_back(static_cast<int32_t>(cnt_[id]));
-            }
-        }
-        indptr_.push_back(static_cast<int64_t>(indices_.size()));
+        return check(x, n);
     }
 
-    std::vector<int32_t> values_, indices_;
-    std::vector<int64_t> indptr_;
-
-private:
-    void feature(std::string_view f) {
-        int32_t id = fixed ? vocab.find(f) : vocab.get_or_insert(f);
-        if (id < 0) return;
-        if (static_cast<size_t>(id) >= stamp_.size()) {
-            size_t n = std::max<size_t>(stamp_.size() * 2, static_cast<size_t>(id) + 1024);
-            stamp_.resize(n, 0);
-            cnt_.resize(n, 0);
+    // GIL held.
+    static int64_t lookup_dict(void *ctx, std::string_view f) {
+        auto *fv = static_cast<FixedVocab *>(ctx);
+        PyObject *key = PyUnicode_FromStringAndSize(f.data(), static_cast<Py_ssize_t>(f.size()));
+        if (!key) throw nb::python_error();
+#if PY_VERSION_HEX >= 0x030D0000
+        PyObject *v = nullptr;
+        int r = PyDict_GetItemRef(fv->dict, key, &v);
+        Py_DECREF(key);
+        if (r < 0) throw nb::python_error();
+        if (r == 0) return -1;
+        nb::object hold = nb::steal(v);
+#else
+        PyObject *v = PyDict_GetItemWithError(fv->dict, key);
+        Py_DECREF(key);
+        if (!v) {
+            if (PyErr_Occurred()) throw nb::python_error();
+            return -1;
         }
-        if (stamp_[id] != doc_no_) {
-            stamp_[id] = doc_no_;
-            cnt_[id] = 1;
-            touched_.push_back(id);
-        } else {
-            ++cnt_[id];
-        }
+#endif
+        return value_index(v, fv->n_features);
     }
 
-    int min_n_, max_n_;
-    uint64_t doc_no_ = 0;
-    std::vector<uint64_t> stamp_;
-    std::vector<uint32_t> cnt_;
-    std::vector<int32_t> touched_;
-    std::vector<std::string_view> toks_, kept_;
-    std::string scratch_;
+    // GIL not required.
+    static int64_t lookup_table(void *ctx, std::string_view f) {
+        auto *fv = static_cast<FixedVocab *>(ctx);
+        int32_t id = fv->table.find(f);
+        return id < 0 ? -1 : fv->ext[id];
+    }
+
+    // GIL held. Keys that are not str, or not UTF-8 encodable, can never
+    // equal a token of a natively processed document, so they are skipped.
+    void build_table() {
+        Py_ssize_t pos = 0;
+        PyObject *k, *v;
+        while (PyDict_Next(dict, &pos, &k, &v)) {
+            std::string_view sv;
+            if (!PyUnicode_Check(k) || !utf8_view(k, sv)) continue;
+            int32_t id = table.get_or_insert(sv);
+            if (static_cast<size_t>(id) >= ext.size()) ext.resize(id + 1);
+            ext[id] = static_cast<int32_t>(value_index(v, n_features));
+        }
+        table_ready = true;
+    }
 };
 
 nb::tuple count_vocab(nb::list docs, nb::object decode, bool decode_all, bool lower,
                       nb::object preprocessor, nb::object stop_words, int min_n, int max_n,
-                      nb::object fixed_terms, nb::object fixed_ids) {
+                      nb::object fixed_vocab) {
     if (min_n < 1 || max_n < min_n)
         throw NativeUnsupported("ngram_range outside the natively supported domain");
 
-    Counter c(min_n, max_n);
+    Counter c(g_word_table, min_n, max_n);
     if (!stop_words.is_none()) {
         fill_table(c.stop, stop_words);
         c.has_stop = c.stop.size() > 0;
     }
-    if (!fixed_terms.is_none()) {
-        c.fixed = true;
-        nb::list terms = nb::cast<nb::list>(fixed_terms);
-        nb::list ids = nb::cast<nb::list>(fixed_ids);
-        for (size_t i = 0; i < terms.size(); ++i) {
-            std::string_view sv;
-            if (!PyUnicode_Check(terms[i].ptr()) || !utf8_view(terms[i].ptr(), sv)) continue;
-            int32_t id = c.vocab.get_or_insert(sv);
-            if (static_cast<size_t>(id) >= c.ext.size()) c.ext.resize(id + 1);
-            c.ext[id] = nb::cast<int32_t>(ids[i]);
-        }
-        c.reserve_fixed();
+    FixedVocab fv;
+    size_t bytes_seen = 0;
+    if (!fixed_vocab.is_none()) {
+        if (!PyDict_CheckExact(fixed_vocab.ptr()))
+            throw NativeUnsupported("vocabulary_ is not a plain dict");
+        fv.dict = fixed_vocab.ptr();
+        fv.n_features = static_cast<int64_t>(PyDict_Size(fv.dict));
+        c.set_fixed(static_cast<size_t>(fv.n_features), &FixedVocab::lookup_dict, &fv);
     }
 
     const bool has_prep = !preprocessor.is_none();
@@ -224,15 +191,27 @@ nb::tuple count_vocab(nb::list docs, nb::object decode, bool decode_all, bool lo
             views.push_back(sv);
             keep.push_back(std::move(d));
         }
-        // Phase 2 (GIL released): tokenize, n-grams, count.
-        {
+        // Phase 2: tokenize, n-grams, count. Without the GIL unless the
+        // fixed vocabulary is still being read from the Python dict.
+        if (c.fixed() && !fv.table_ready) {
+            for (auto sv : views) bytes_seen += sv.size();
+            // Building costs ~100 ns per term; dict lookups cost ~40 ns more
+            // per token (~6-7 bytes) than the table.
+            if (bytes_seen > 16 * static_cast<size_t>(fv.n_features)) {
+                fv.build_table();
+                c.set_lookup(&FixedVocab::lookup_table, &fv);
+            }
+        }
+        if (!c.fixed() || fv.table_ready) {
             nb::gil_scoped_release nogil;
+            for (auto sv : views) c.add_doc(sv);
+        } else {
             for (auto sv : views) c.add_doc(sv);
         }
     }
 
     nb::object vocab = nb::none();
-    if (!c.fixed) {
+    if (!c.fixed()) {
         nb::dict out;
         for (size_t id = 0; id < c.vocab.size(); ++id) {
             std::string_view t = c.vocab.term(static_cast<int32_t>(id));
@@ -266,7 +245,7 @@ NB_MODULE(_core, m) {
     m.def("count_vocab", &count_vocab, nb::arg("docs"), nb::arg("decode"),
           nb::arg("decode_all"), nb::arg("lower"), nb::arg("preprocessor").none(),
           nb::arg("stop_words").none(), nb::arg("min_n"), nb::arg("max_n"),
-          nb::arg("fixed_terms").none(), nb::arg("fixed_ids").none(),
+          nb::arg("fixed_vocab").none(),
           "Count features of documents like CountVectorizer._count_vocab.\n\n"
           "Returns (vocabulary or None, values int32, indices int32, indptr int64).");
     m.def("tokenize", &tokenize, nb::arg("s"),
