@@ -1,6 +1,6 @@
 # vectorizerkit
 
-Fast C++ drop-in replacements for scikit-learn's CountVectorizer, TfidfVectorizer and HashingVectorizer, with identical output and the same API.
+Fast C++ drop-in replacements for scikit-learn's CountVectorizer, TfidfVectorizer and HashingVectorizer, with identical output and the same API, for the word, char and char_wb analyzers.
 
 Built in C++17 with nanobind. Output is checked bit-for-bit against scikit-learn.
 
@@ -15,14 +15,23 @@ parameter validation, `get_params`/`set_params`, `clone`, pickling,
 `max_features`, `binary`, `dtype`, sparse-interface config and the TF-IDF
 weighting are scikit-learn's code. Three private methods are replaced:
 
-- `_count_vocab` (the per-token loop plus the `re.findall` tokenizer, about
-  70% of scikit-learn's time) runs in `src/` when the configuration is
-  natively supported. Preprocessing still calls the same Python callables
+- `_count_vocab` (the per-token loop plus the `re.findall` tokenizer or the
+  character n-gram slicing, 70% to 95% of scikit-learn's time) runs in
+  `src/` when the configuration is natively supported. Preprocessing still calls the same Python callables
   (`str.lower`, sklearn's `build_preprocessor()`, `decode`), so lowercasing,
   `strip_accents`, custom preprocessors, `input="file"/"filename"` and byte
   decoding behave identically. Tokenization reproduces Python `re` semantics
   for `\b\w\w+\b`; the `\w` table is filled from the running interpreter's
   Unicode database at import, and a test checks every code point.
+- The `char` and `char_wb` analyzers follow `_char_ngrams` and
+  `_char_wb_ngrams` exactly: n-grams are counted in code points, runs of two
+  or more whitespace characters become one space (a single whitespace
+  character is kept as it is, as `re.sub(r"\s\s+", " ", ...)` does), words
+  for `char_wb` are what `str.split()` returns, padded with one space, and a
+  word no longer than n is counted once. The whitespace table also comes from
+  the interpreter (`Py_UNICODE_ISSPACE`, which both `re` and `str.split`
+  use). As in scikit-learn, these analyzers ignore `tokenizer`,
+  `token_pattern` and `stop_words`.
 - When fitting, the core also applies the `min_df`/`max_df` bounds and sorts
   the vocabulary, producing exactly the state scikit-learn reaches after
   `_limit_features` and `_sort_features`: values are sorted ranks, the dict
@@ -31,6 +40,15 @@ weighting are scikit-learn's code. Three private methods are replaced:
   and skip work that would change nothing; on scikit-learn's own counting
   (fallbacks) they keep scikit-learn's results, in-place dict mutation and
   value types, with the O(V) loops vectorized for large vocabularies.
+- `HashingVectorizer.transform` runs the analyzer and FeatureHasher's
+  hashing in `src/`: each feature's UTF-8 bytes go through MurmurHash3
+  (x86, 32-bit, seed 0, the hash `sklearn.utils.murmurhash3_32` computes),
+  the column is `abs(h) % n_features` (with scikit-learn's special case for
+  `h == -2**31`) and the sign follows `alternate_sign`. Each row comes back
+  with its columns summed and sorted, zeros kept, which is the matrix
+  FeatureHasher holds after `sum_duplicates`; scipy's `sum_duplicates`, then
+  `binary`, scikit-learn's `normalize` and the sparse-interface conversion
+  run on it unchanged.
 
 ### Native fit
 
@@ -83,76 +101,121 @@ errors behaves as with scikit-learn.
 | Configuration | Path |
 |---|---|
 | `analyzer="word"`, default `token_pattern`, no custom `tokenizer` | native |
-| ... with any `lowercase`, `strip_accents`, `preprocessor`, `stop_words`, `ngram_range`, `min_df`/`max_df`/`max_features`, `vocabulary`, `binary`, `dtype`, `input`, `encoding` | native |
+| `analyzer="char"` or `"char_wb"` (any `tokenizer`, `token_pattern`, `stop_words`, which these analyzers ignore) | native |
+| ... with any `lowercase`, `strip_accents`, `preprocessor`, `ngram_range` from 1 up, `min_df`/`max_df`/`max_features`, `vocabulary`, `binary`, `dtype`, `input`, `encoding` | native |
 | `TfidfVectorizer` with the above (counting native, weighting is sklearn's sparse code) | native |
-| `analyzer="char"`, `"char_wb"`, callable analyzer | fallback |
-| custom `tokenizer` or non-default `token_pattern` | fallback |
-| documents with lone surrogates, non-str after decoding/preprocessing | fallback |
-| `HashingVectorizer` | scikit-learn's implementation (not native yet) |
+| `HashingVectorizer` with the analyzers above, any `n_features`, `alternate_sign`, `norm`, `binary`, and `dtype` float64, float32, int64 or int32 | native |
+| callable `analyzer` | fallback: the analyzer is arbitrary Python code |
+| custom `tokenizer` or non-default `token_pattern` with `analyzer="word"` | fallback: arbitrary Python code or regex |
+| `HashingVectorizer` with another `dtype` (float16, int8, int16, bool, ...) | fallback: scipy sums duplicates in that type, where rounding or wraparound depends on summation order |
+| `ngram_range` starting at 0, or with non-integer bounds | fallback, so that scikit-learn's own output or error is kept |
+| documents with lone surrogates, non-str after decoding/preprocessing | fallback (for `HashingVectorizer` scikit-learn then raises its own encoding error if a surrogate lands in a feature) |
+| an empty batch for `HashingVectorizer.transform` | scikit-learn's code, for its own error |
 
-The wrapper overrides private scikit-learn methods, so `pyproject.toml` pins
+The wrapper overrides private scikit-learn methods (and reproduces
+`HashingVectorizer.transform` step by step), so `pyproject.toml` pins
 `scikit-learn>=1.10,<1.11`, the version the test suites have been run on.
 
 ## Performance
 
 Synthetic corpus: 20,000 documents of 150 tokens (3M tokens, 23 MB),
-Zipf-distributed over a 30,000-word vocabulary; transform on 5,000 unseen
-documents. 4-vCPU Xeon @ 2.10 GHz, Python 3.13, scikit-learn 1.10, numpy 2.5,
-4 threads. Best of 3 to 5 runs, all three measured in the same session;
-every native result is checked equal to scikit-learn's. Run-to-run noise on
-this shared machine is about 10%.
+Zipf-distributed over a 30,000-word vocabulary; `transform` on 5,000 unseen
+documents. The `char` and `char_wb` cases use the first 5,000 documents
+(and 1,250 unseen ones), because scikit-learn needs about 3 s per 1,000
+documents for them. 4-vCPU Xeon @ 2.10 GHz, Python 3.13, scikit-learn 1.10,
+numpy 2.5, 4 threads. Best of 3 runs. "main" is the previous version
+(native word analyzer only; the char analyzers and `HashingVectorizer` ran
+scikit-learn's code). Every native result is checked equal to
+scikit-learn's. This shared machine is noisy: scikit-learn's own times vary
+by up to 30% between runs, so compare within a row of the same run (the
+speedup in brackets) rather than across rows.
 
 `fit_transform`:
 
-| Configuration | scikit-learn | 0.1.0 (single-threaded) | current |
+| Configuration | docs | scikit-learn | main | this version |
+|---|---:|---:|---:|---:|
+| `CountVectorizer()` | 20,000 | 2.82 s | 0.22 s | 0.21 s (13.5x) |
+| `CountVectorizer(ngram_range=(1, 2))` | 20,000 | 12.10 s | 1.29 s | 1.40 s (8.6x) |
+| `CountVectorizer(stop_words="english", min_df=2)` | 20,000 | 2.34 s | 0.21 s | 0.23 s (10.2x) |
+| `TfidfVectorizer()` | 20,000 | 2.39 s | 0.23 s | 0.22 s (10.7x) |
+| `CountVectorizer(ngram_range=(1, 2), min_df=2)` | 20,000 | 7.67 s | 0.63 s | 0.67 s (11.5x) |
+| `TfidfVectorizer(ngram_range=(1, 3), min_df=2, sublinear_tf=True)` | 20,000 | 11.87 s | 1.34 s | 1.39 s (8.5x) |
+| `HashingVectorizer()` | 20,000 | 1.91 s | 1.55 s | 0.12 s (16.0x) |
+| `HashingVectorizer(ngram_range=(1, 2))` | 20,000 | 4.28 s | 2.33 s | 0.25 s (17.4x) |
+| `HashingVectorizer(alternate_sign=False, norm=None, n_features=262144)` | 20,000 | 1.39 s | 1.93 s | 0.12 s (11.1x) |
+| `CountVectorizer(analyzer="char", ngram_range=(1, 3))` | 5,000 | 4.75 s | 6.18 s | 0.40 s (11.9x) |
+| `CountVectorizer(analyzer="char_wb", ngram_range=(2, 5))` | 5,000 | 11.39 s | 10.66 s | 1.15 s (9.9x) |
+| `TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), min_df=2)` | 5,000 | 9.38 s | 7.06 s | 0.90 s (10.5x) |
+| `CountVectorizer(analyzer="char", ngram_range=(2, 5), min_df=2)` | 5,000 | 15.92 s | 13.64 s | 1.78 s (9.0x) |
+| `HashingVectorizer(analyzer="char_wb", ngram_range=(2, 4))` | 5,000 | 6.57 s | 8.36 s | 0.46 s (14.4x) |
+| `HashingVectorizer(analyzer="char", ngram_range=(1, 3), n_features=262144)` | 5,000 | 6.47 s | 4.77 s | 0.44 s (14.7x) |
+
+`transform` (fitted on the same documents; for `HashingVectorizer`, which is
+stateless, the same operation on the unseen documents):
+
+| Configuration | scikit-learn | main | this version |
 |---|---:|---:|---:|
-| `CountVectorizer()` | 1.37 s | 0.28 s (4.9x) | 0.15 s (9.0x) |
-| `ngram_range=(1, 2)` | 8.56 s | 4.64 s (1.8x) | 0.96 s (8.9x) |
-| `stop_words="english", min_df=2` | 1.65 s | 0.32 s (5.1x) | 0.16 s (10.3x) |
-| `TfidfVectorizer()` | 1.41 s | 0.33 s (4.3x) | 0.16 s (8.6x) |
-| `ngram_range=(1, 2), min_df=2` | 5.80 s | 2.60 s (2.2x) | 0.48 s (12.1x) |
-| `TfidfVectorizer(ngram_range=(1, 3), min_df=2, sublinear_tf=True)` | 10.85 s | 5.65 s (1.9x) | 0.99 s (11.0x) |
+| `CountVectorizer()` | 0.433 s | 0.029 s | 0.029 s (14.9x) |
+| `CountVectorizer(ngram_range=(1, 2))` | 1.294 s | 0.306 s | 0.312 s (4.2x) |
+| `CountVectorizer(stop_words="english", min_df=2)` | 0.589 s | 0.034 s | 0.032 s (18.6x) |
+| `TfidfVectorizer()` | 0.341 s | 0.028 s | 0.029 s (12.0x) |
+| `CountVectorizer(ngram_range=(1, 2), min_df=2)` | 1.157 s | 0.098 s | 0.101 s (11.4x) |
+| `TfidfVectorizer(ngram_range=(1, 3), min_df=2, sublinear_tf=True)` | 1.266 s | 0.158 s | 0.143 s (8.8x) |
+| `HashingVectorizer()` | 0.352 s | 0.494 s | 0.031 s (11.2x) |
+| `HashingVectorizer(ngram_range=(1, 2))` | 0.611 s | 0.616 s | 0.062 s (9.9x) |
+| `HashingVectorizer(alternate_sign=False, norm=None, n_features=262144)` | 0.390 s | 0.387 s | 0.029 s (13.3x) |
+| `CountVectorizer(analyzer="char", ngram_range=(1, 3))` | 1.279 s | 1.080 s | 0.079 s (16.1x) |
+| `CountVectorizer(analyzer="char_wb", ngram_range=(2, 5))` | 2.483 s | 1.870 s | 0.174 s (14.2x) |
+| `TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), min_df=2)` | 2.212 s | 1.436 s | 0.151 s (14.7x) |
+| `CountVectorizer(analyzer="char", ngram_range=(2, 5), min_df=2)` | 3.299 s | 3.262 s | 0.235 s (14.1x) |
+| `HashingVectorizer(analyzer="char_wb", ngram_range=(2, 4))` | 1.552 s | 2.091 s | 0.107 s (14.5x) |
+| `HashingVectorizer(analyzer="char", ngram_range=(1, 3), n_features=262144)` | 1.315 s | 1.028 s | 0.099 s (13.3x) |
 
-`transform` (fitted on the corpus above):
+The word-analyzer paths are unchanged by this version: timed against main in
+interleaved pairs in one process (the six word configurations above and
+`max_features=300`, on the large corpus and on 1 to 1,000 documents, fit and
+transform), main's time divided by this version's is 0.93 to 1.05, which is
+the noise level.
 
-| Configuration | scikit-learn | 0.1.0 | current |
-|---|---:|---:|---:|
-| `CountVectorizer()` | 0.274 s | 0.045 s (6.1x) | 0.019 s (14.4x) |
-| `ngram_range=(1, 2)` (1.5M features) | 0.716 s | 0.346 s (2.1x) | 0.248 s (2.9x) |
-| `stop_words="english", min_df=2` | 0.320 s | 0.053 s (6.0x) | 0.021 s (15.2x) |
-| `TfidfVectorizer()` | 0.251 s | 0.048 s (5.2x) | 0.019 s (13.2x) |
-| `ngram_range=(1, 2), min_df=2` | 0.637 s | 0.216 s (2.9x) | 0.065 s (9.8x) |
-| `TfidfVectorizer(ngram_range=(1, 3), min_df=2, sublinear_tf=True)` | 1.030 s | 0.571 s (1.8x) | 0.106 s (9.7x) |
-
-With bigrams, about 0.5 s of the 0.96 s fit is building the 1.5M-entry
-vocabulary dict, which has to hold the GIL; transform with that vocabulary
-spends most of its time copying the dict into a native table.
-
-Small inputs (median of 31 interleaved pairs, speed relative to
-scikit-learn; 1.00 means equal):
+Small inputs (`bench/bench_small_inputs.py`, median of 31 interleaved pairs,
+speed relative to scikit-learn; 1.00 means equal):
 
 | Documents | native configurations | fallback configurations |
 |---:|---|---|
-| 1 | 1.00x to 1.39x | 0.96x to 1.00x (a fixed ~1 µs dispatch check) |
-| 10 | 1.01x to 3.5x | 0.99x to 1.07x |
-| 100 | 1.6x to 6.9x | 0.98x to 1.22x |
-| 1,000 | 2.3x to 7.3x | 1.00x to 1.23x |
+| 1 | 1.04x to 2.55x | 0.93x to 1.02x |
+| 10 | 1.32x to 3.79x | 0.99x to 1.07x |
+| 100 | 2.24x to 4.51x | 0.98x to 1.01x |
+| 1,000 | 3.35x to 5.31x | 0.99x to 1.05x |
 
-A one-document `transform` against the 1.5M-feature bigram vocabulary takes
-55 µs (scikit-learn: 127 µs; 0.1.0: 886 µs, which allocated a counter per
-feature on every call).
+A fallback is scikit-learn's own code plus a dispatch check of well under a
+microsecond, so its ratio is 1.00 within measurement noise.
 
-Recorded runs of `bench/bench_fit_transform.py` are in `bench/results/`.
+Peak memory of one `fit_transform` (extra resident memory, same corpus):
+
+| Configuration | docs | scikit-learn | vectorizerkit |
+|---|---:|---:|---:|
+| `CountVectorizer(ngram_range=(1, 2))` | 20,000 | 483 MB | 690 MB |
+| `CountVectorizer(analyzer="char_wb", ngram_range=(2, 5))` | 5,000 | 330 MB | 468 MB |
+| `CountVectorizer(analyzer="char", ngram_range=(2, 5), min_df=2)` | 5,000 | 465 MB | 619 MB |
+| `HashingVectorizer()` | 20,000 | 62 MB | 67 MB |
+| `HashingVectorizer(analyzer="char_wb", ngram_range=(2, 4))` | 5,000 | 253 MB | 173 MB |
+
+Fitting counts each chunk of documents with its own tables so that threads
+never share state; a feature present in several chunks is held once per
+chunk until the merge, which costs memory. `HashingVectorizer` keeps no
+vocabulary and uses about as much as scikit-learn or less.
+
+Recorded runs are in `bench/results/` (`*-coverage*.json` for this version).
 
 ## Tests
 
 | Suite | What it checks |
 |---|---|
-| `tests/test_parity.py` | Bit-for-bit output on fixed corpora (ASCII, mixed scripts, every code point, edge cases), vocabulary order and value types, fitted attributes, errors |
+| `tests/test_parity.py` | Bit-for-bit output on fixed corpora (ASCII, mixed scripts, every code point, edge cases) for every class and analyzer, vocabulary order and value types, fitted attributes, errors; the char analyzers and MurmurHash3 against scikit-learn on every code point and random input, the `h == -2**31` column, file-object input |
 | `tests/test_sklearn_suite.py` | scikit-learn's own `feature_extraction/tests/test_text.py`, run with these classes substituted for scikit-learn's, on 1 and 4 threads |
 | `tests/test_differential.py` | Property-based (Hypothesis) comparison on random corpora, Unicode and random parameter combinations, including raised errors and warnings, at random thread counts. `HYPOTHESIS_PROFILE=thorough` runs 3,000 examples per test |
-| `tests/test_estimator_behaviour.py` | clone, params, pickle and deepcopy, Pipeline and GridSearchCV (also with worker processes), input containers, empty and degenerate corpora, refits, default warnings, `check_estimator`, thread-count determinism, concurrent use from Python threads, memory across repeated fits |
-| `tests/native/check_threads.cpp` | The C++ core alone under ThreadSanitizer: multi-threaded results equal single-threaded ones |
+| `tests/test_estimator_behaviour.py` | clone, params, pickle and deepcopy, Pipeline and GridSearchCV (also with worker processes), input containers, empty and degenerate corpora, refits, default warnings, `check_estimator`, thread-count determinism, concurrent use from Python threads, memory across repeated fits, for all three classes and the char analyzers |
+| `tests/native/check_threads.cpp` | The C++ core alone under ThreadSanitizer: multi-threaded fit (word, char, char_wb), fixed-vocabulary counting and hashing equal their single-threaded results |
 
 To run any suite on the multi-threaded path with small inputs, set
 `VECTORIZERKIT_PARALLEL_MIN_BYTES=0` and `VECTORIZERKIT_NUM_THREADS=4`.
@@ -176,13 +239,16 @@ pip install scikit-build-core nanobind scikit-learn pytest hypothesis
 pip install --no-build-isolation -Cbuild-dir=/tmp/nvbuild .
 python -m pytest -q
 python bench/bench_fit_transform.py --docs 20000 --tokens 150 --json bench/results/run.json
+python bench/bench_small_inputs.py --pairs 31 --json bench/results/small.json
 ```
 
 ## Layout
 
 ```
-src/core.cpp        nanobind module: count_vocab(), tokenize(), StopWords
+src/core.cpp        nanobind module: count_vocab(), hash_transform(), tokenize(), StopWords
+src/analyze.hpp     word, char and char_wb feature generation
 src/fit.hpp         chunked parallel fit: counting, merge, pruning, sorting, rows
+src/hashing.hpp     MurmurHash3 and HashingVectorizer rows
 src/ngram.hpp       feature index keyed by token-id sequences
 src/counter.hpp     counting against a fixed vocabulary (transform)
 src/parallel.hpp    fork-join helpers and parallel sorts
@@ -190,5 +256,5 @@ src/tokenize.hpp    \b\w\w+\b tokenizer over UTF-8
 src/vocab.hpp       open-addressing string table
 python/vectorizerkit/   drop-in classes, fallback logic, thread settings
 tests/              parity, differential, estimator-behaviour and scikit-learn suites
-bench/              fit_transform/transform benchmark and recorded results
+bench/              large-corpus and small-batch benchmarks, recorded results
 ```

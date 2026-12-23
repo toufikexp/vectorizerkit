@@ -8,6 +8,9 @@ exact equality with scikit-learn's.
 
     python bench/bench_fit_transform.py --docs 20000 --tokens 150 --repeat 5
 
+The char and char_wb cases run on the first --char-docs documents (scikit-learn
+needs about 3 s per 1,000 documents for them).
+
 The native core uses vectorizerkit.get_num_threads() threads for large
 inputs (VECTORIZERKIT_NUM_THREADS overrides it).
 """
@@ -62,6 +65,12 @@ def best_time(fn, repeat):
     return min(times), out
 
 
+def same_fitted(a, b):
+    if not hasattr(b, "vocabulary_"):  # HashingVectorizer is stateless
+        return True
+    return list(a.vocabulary_.items()) == list(b.vocabulary_.items())
+
+
 def same(a, b):
     return (
         type(a) is type(b)
@@ -80,6 +89,10 @@ def main():
     ap.add_argument("--vocab", type=int, default=30000)
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--char-docs", type=int, default=5000)
+    ap.add_argument("--only", help="run only cases whose name contains this")
+    ap.add_argument("--allow-fallback", action="store_true",
+                    help="time configurations that fall back (e.g. on older builds)")
     ap.add_argument("--json", help="write results to this file")
     args = ap.parse_args()
 
@@ -95,28 +108,46 @@ def main():
         ("TfidfVectorizer", {}),
         ("CountVectorizer", {"ngram_range": (1, 2), "min_df": 2}),
         ("TfidfVectorizer", {"ngram_range": (1, 3), "min_df": 2, "sublinear_tf": True}),
+        ("HashingVectorizer", {}),
+        ("HashingVectorizer", {"ngram_range": (1, 2)}),
+        ("HashingVectorizer", {"alternate_sign": False, "norm": None, "n_features": 2**18}),
+        ("CountVectorizer", {"analyzer": "char", "ngram_range": (1, 3)}),
+        ("CountVectorizer", {"analyzer": "char_wb", "ngram_range": (2, 5)}),
+        ("TfidfVectorizer", {"analyzer": "char_wb", "ngram_range": (2, 4), "min_df": 2}),
+        ("CountVectorizer", {"analyzer": "char", "ngram_range": (2, 5), "min_df": 2}),
+        ("HashingVectorizer", {"analyzer": "char_wb", "ngram_range": (2, 4)}),
+        ("HashingVectorizer", {"analyzer": "char", "ngram_range": (1, 3), "n_features": 2**18}),
     ]
+    char_docs, char_unseen = docs[: args.char_docs], unseen[: args.char_docs // 4]
     rows = []
     nv.set_fallback_warnings(True)
-    warnings.simplefilter("error", nv.NativeFallbackWarning)
+    if not args.allow_fallback:
+        warnings.simplefilter("error", nv.NativeFallbackWarning)
     for cls_name, params in cases:
+        p = ", ".join(f"{k}={v}" for k, v in params.items()) or "defaults"
+        if args.only and args.only not in f"{cls_name} {p}":
+            continue
         sk_cls, nv_cls = getattr(sk, cls_name), getattr(nv, cls_name)
+        is_char = params.get("analyzer") in ("char", "char_wb")
+        docs_c, unseen_c = (char_docs, char_unseen) if is_char else (docs, unseen)
         sk_rep = max(1, min(3, args.repeat))
-        t_sk, X_sk = best_time(lambda: sk_cls(**params).fit_transform(docs), sk_rep)
-        t_nv, X_nv = best_time(lambda: nv_cls(**params).fit_transform(docs), args.repeat)
-        fitted_sk = sk_cls(**params).fit(docs)
-        fitted_nv = nv_cls(**params).fit(docs)
-        tt_sk, T_sk = best_time(lambda: fitted_sk.transform(unseen), sk_rep)
-        tt_nv, T_nv = best_time(lambda: fitted_nv.transform(unseen), args.repeat)
-        ok = same(X_sk, X_nv) and same(T_sk, T_nv) and fitted_sk.vocabulary_ == fitted_nv.vocabulary_
+        t_sk, X_sk = best_time(lambda: sk_cls(**params).fit_transform(docs_c), sk_rep)
+        t_nv, X_nv = best_time(lambda: nv_cls(**params).fit_transform(docs_c), args.repeat)
+        fitted_sk = sk_cls(**params).fit(docs_c)
+        fitted_nv = nv_cls(**params).fit(docs_c)
+        tt_sk, T_sk = best_time(lambda: fitted_sk.transform(unseen_c), sk_rep)
+        tt_nv, T_nv = best_time(lambda: fitted_nv.transform(unseen_c), args.repeat)
+        ok = same(X_sk, X_nv) and same(T_sk, T_nv) and same_fitted(fitted_nv, fitted_sk)
+        n_tok_c = n_tok if not is_char else sum(len(pat.findall(d)) for d in docs_c)
         rows.append(
             {
                 "estimator": cls_name,
                 "params": {k: str(v) for k, v in params.items()},
                 "fit_transform_s": {"sklearn": t_sk, "vectorizerkit": t_nv},
+                "docs": len(docs_c),
                 "fit_transform_ns_per_token": {
-                    "sklearn": t_sk / n_tok * 1e9,
-                    "vectorizerkit": t_nv / n_tok * 1e9,
+                    "sklearn": t_sk / n_tok_c * 1e9,
+                    "vectorizerkit": t_nv / n_tok_c * 1e9,
                 },
                 "fit_transform_speedup": t_sk / t_nv,
                 "transform_s": {"sklearn": tt_sk, "vectorizerkit": tt_nv},
@@ -125,12 +156,10 @@ def main():
                 "n_features": int(X_sk.shape[1]),
             }
         )
-        p = ", ".join(f"{k}={v}" for k, v in params.items()) or "defaults"
         print(
-            f"{cls_name:16s} {p:34s} fit_transform sklearn {t_sk:6.3f}s "
-            f"({t_sk / n_tok * 1e9:5.0f} ns/tok)  native {t_nv:6.3f}s "
-            f"({t_nv / n_tok * 1e9:5.0f} ns/tok)  x{t_sk / t_nv:5.1f} | "
-            f"transform x{tt_sk / tt_nv:5.1f} | identical={ok}",
+            f"{cls_name:17s} {p:50s} fit_transform sklearn {t_sk:7.3f}s "
+            f"native {t_nv:7.3f}s  x{t_sk / t_nv:5.1f} | "
+            f"transform {tt_sk:6.3f}s / {tt_nv:6.3f}s x{tt_sk / tt_nv:5.1f} | identical={ok}",
             flush=True,
         )
 
@@ -150,6 +179,8 @@ def main():
             "analyzer_tokens": n_tok,
             "chars": sum(map(len, docs)),
             "unseen_docs_for_transform": len(unseen),
+            "char_analyzer_docs": len(char_docs),
+            "char_analyzer_unseen_docs": len(char_unseen),
         },
         "repeat": args.repeat,
     }

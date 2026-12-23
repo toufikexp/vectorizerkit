@@ -1,5 +1,6 @@
 // Document-term counting against a fixed vocabulary (transform, or a
-// user-supplied vocabulary), with scikit-learn's feature order.
+// user-supplied vocabulary), with scikit-learn's feature order, for any of
+// the native analyzers.
 #pragma once
 
 #include <algorithm>
@@ -8,8 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "tokenize.hpp"
-#include "vocab.hpp"
+#include "analyze.hpp"
 
 namespace vectorizerkit {
 
@@ -23,10 +23,9 @@ public:
     // dense: count in an array of n_features slots (fast per token, but
     // costs O(n_features) to set up); otherwise sort each document's hits,
     // which suits a few documents against a large vocabulary.
-    FixedCounter(const WordTable &wt, int min_n, int max_n, const StringTable *stop,
-                 size_t n_features, bool dense, Lookup lookup, void *ctx)
-        : wt_(&wt), min_n_(min_n), max_n_(max_n), stop_(stop), lookup_(lookup),
-          lookup_ctx_(ctx), dense_(dense) {
+    FixedCounter(const AnalyzerSpec &spec, size_t n_features, bool dense, Lookup lookup,
+                 void *ctx)
+        : an_(spec), lookup_(lookup), lookup_ctx_(ctx), dense_(dense) {
         if (dense_) slot_.resize(n_features);
         indptr_.push_back(0);
     }
@@ -37,35 +36,7 @@ public:
             doc_no_ = 1;
         }
         touched_.clear();
-        toks_.clear();
-        tokenize_default(*wt_, d.data(), d.size(), toks_);
-
-        const std::vector<std::string_view> *tk = &toks_;
-        if (stop_) {
-            kept_.clear();
-            for (auto t : toks_)
-                if (stop_->find(t) < 0) kept_.push_back(t);
-            tk = &kept_;
-        }
-        const std::vector<std::string_view> &T = *tk;
-        const long n_tok = static_cast<long>(T.size());
-
-        long lo = min_n_;
-        if (min_n_ == 1) {
-            for (auto t : T) feature(t);
-            lo = 2;
-        }
-        const long hi = std::min<long>(max_n_, n_tok);
-        for (long n = lo; n <= hi; ++n) {
-            for (long i = 0; i + n <= n_tok; ++i) {
-                scratch_.assign(T[i].data(), T[i].size());
-                for (long k = 1; k < n; ++k) {
-                    scratch_.push_back(' ');
-                    scratch_.append(T[i + k].data(), T[i + k].size());
-                }
-                feature(scratch_);
-            }
-        }
+        an_.run(d, [this](std::string_view f) { feature(f); });
 
         std::sort(touched_.begin(), touched_.end());
         if (dense_) {
@@ -108,9 +79,7 @@ private:
         }
     }
 
-    const WordTable *wt_;
-    int min_n_, max_n_;
-    const StringTable *stop_;
+    Analyzer an_;
     Lookup lookup_;
     void *lookup_ctx_;
     bool dense_;
@@ -122,8 +91,6 @@ private:
     uint32_t doc_no_ = 0;
     std::vector<DocCount> slot_;
     std::vector<int32_t> touched_;
-    std::vector<std::string_view> toks_, kept_;
-    std::string scratch_;
 };
 
 }  // namespace vectorizerkit

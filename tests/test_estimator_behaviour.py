@@ -73,10 +73,43 @@ def test_pickle_and_deepcopy(name):
     assert u.get_params() == getattr(sk, name)(max_features=10).get_params()
 
 
-def test_hashing_pickle():
-    ours, ref = pair("HashingVectorizer", n_features=2**12)
+@pytest.mark.parametrize("params", [{"n_features": 2**12}, {"analyzer": "char_wb", "ngram_range": (2, 4)}])
+def test_hashing_pickle(params):
+    ours, ref = pair("HashingVectorizer", **params)
+    for o2 in (pickle.loads(pickle.dumps(ours)), copy.deepcopy(ours), clone(ours)):
+        assert type(o2) is nv.HashingVectorizer
+        assert_same_matrix(o2.transform(DOCS), ref.transform(DOCS))
+    ours, ref = pair("HashingVectorizer", **params)
+    ours.fit(DOCS).transform(DOCS)
+    ref.fit(DOCS).transform(DOCS)
+    assert set(ours.__getstate__()) == set(ref.__getstate__()) - {"_sklearn_version"}
+
+
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer"])
+def test_char_pickle_and_refit(name):
+    ours, ref = pair(name, analyzer="char_wb", ngram_range=(2, 4), min_df=2)
+    ours.fit(DOCS)
+    ref.fit(DOCS)
     o2 = pickle.loads(pickle.dumps(ours))
-    assert_same_matrix(o2.transform(DOCS), ref.transform(DOCS))
+    assert_same_fitted(o2, ref)
+    assert_same_matrix(o2.transform(DOCS[:40]), ref.transform(DOCS[:40]))
+    for docs in (DOCS[:100], synthetic(80, seed=11), DOCS):
+        assert_same_matrix(ours.fit_transform(docs), ref.fit_transform(docs))
+        assert_same_fitted(ours, ref)
+
+
+def test_hashing_pipeline():
+    results = []
+    for mod in (nv, sk):
+        pipe = Pipeline([("vec", mod.HashingVectorizer(analyzer="char_wb", ngram_range=(2, 4),
+                                                       n_features=2**14)),
+                         ("clf", LogisticRegression(max_iter=500))])
+        gs = GridSearchCV(pipe, {"vec__alternate_sign": [True, False]}, cv=3).fit(DOCS, LABELS)
+        results.append(gs)
+    ours, ref = results
+    assert ours.best_params_ == ref.best_params_
+    np.testing.assert_array_equal(ours.cv_results_["mean_test_score"],
+                                  ref.cv_results_["mean_test_score"])
 
 
 @pytest.mark.parametrize("n_jobs", [1, 2])
@@ -95,7 +128,7 @@ def test_pipeline_and_grid_search(n_jobs):
     assert type(ours.best_estimator_.named_steps["vec"]) is nv.TfidfVectorizer
 
 
-@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer"])
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer", "HashingVectorizer"])
 @pytest.mark.parametrize(
     "make",
     [
@@ -108,20 +141,27 @@ def test_pipeline_and_grid_search(n_jobs):
     ids=["generator", "tuple", "ndarray-object", "ndarray-str", "iterator"],
 )
 def test_input_containers(name, make):
-    ours, ref = pair(name, ngram_range=(1, 2))
-    assert_same_matrix(ours.fit_transform(make(DOCS)), ref.fit_transform(make(DOCS)))
-    assert_same_fitted(ours, ref)
-    assert_same_matrix(ours.transform(make(DOCS[:20])), ref.transform(make(DOCS[:20])))
+    for params in ({"ngram_range": (1, 2)}, {"analyzer": "char", "ngram_range": (1, 3)}):
+        ours, ref = pair(name, **params)
+        assert_same_matrix(ours.fit_transform(make(DOCS)), ref.fit_transform(make(DOCS)))
+        if name != "HashingVectorizer":
+            assert_same_fitted(ours, ref)
+        assert_same_matrix(ours.transform(make(DOCS[:20])), ref.transform(make(DOCS[:20])))
 
 
-@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer"])
+@pytest.mark.parametrize("name", ["CountVectorizer", "TfidfVectorizer", "HashingVectorizer"])
 @pytest.mark.parametrize(
     "docs",
-    [[], [""], ["", "", " "], ["!!", "?"], ["a", "b c"], ["solo"], ["ab"] * 3],
-    ids=["empty", "one-empty", "all-blank", "punct", "short-tokens", "one-doc", "repeat"],
+    [[], [""], ["", "", " "], ["!!", "?"], ["a", "b c"], ["solo"], ["ab"] * 3, ["\t", " \n ", "\u3000"]],
+    ids=["empty", "one-empty", "all-blank", "punct", "short-tokens", "one-doc", "repeat", "whitespace"],
 )
-@pytest.mark.parametrize("params", [{}, {"ngram_range": (2, 3)}, {"min_df": 2}, {"max_df": 0.5}])
+@pytest.mark.parametrize("params", [{}, {"ngram_range": (2, 3)}, {"min_df": 2}, {"max_df": 0.5},
+                                    {"analyzer": "char", "ngram_range": (1, 3)},
+                                    {"analyzer": "char_wb", "ngram_range": (2, 4), "min_df": 2},
+                                    {"analyzer": "char", "ngram_range": (4, 6)}])
 def test_degenerate_corpora(name, docs, params):
+    if name == "HashingVectorizer":
+        params = {k: v for k, v in params.items() if k not in ("min_df", "max_df")}
     ours, ref = pair(name, **params)
     try:
         expected = ref.fit_transform(docs)
@@ -130,7 +170,8 @@ def test_degenerate_corpora(name, docs, params):
                      lambda: getattr(sk, name)(**params).fit_transform(docs))
         return
     assert_same_matrix(ours.fit_transform(docs), expected)
-    assert_same_fitted(ours, ref)
+    if name != "HashingVectorizer":
+        assert_same_fitted(ours, ref)
     for unseen in ([""], []):
         try:
             expected_t = ref.transform(unseen)
@@ -154,7 +195,10 @@ def test_refit_and_fit_then_transform():
     "name, params",
     [
         ("HashingVectorizer", {}),
+        ("HashingVectorizer", {"analyzer": "char_wb"}),
+        ("HashingVectorizer", {"tokenizer": str.split, "token_pattern": None}),
         ("CountVectorizer", {"analyzer": "char", "ngram_range": (2, 3)}),
+        ("TfidfVectorizer", {"analyzer": "char_wb", "ngram_range": (2, 3)}),
         ("CountVectorizer", {"tokenizer": str.split, "token_pattern": None}),
         ("CountVectorizer", {}),
         ("TfidfVectorizer", {"ngram_range": (1, 2)}),
@@ -210,7 +254,9 @@ def _with_threads(n):
     return Ctx()
 
 
-@pytest.mark.parametrize("params", [{}, {"ngram_range": (1, 3), "min_df": 2}])
+@pytest.mark.parametrize("params", [{}, {"ngram_range": (1, 3), "min_df": 2},
+                                    {"analyzer": "char_wb", "ngram_range": (2, 5), "min_df": 2},
+                                    {"analyzer": "char", "ngram_range": (1, 3)}])
 def test_identical_across_thread_counts_and_runs(params):
     ref = sk.CountVectorizer(**params)
     expected = ref.fit_transform(BIG)
@@ -224,15 +270,27 @@ def test_identical_across_thread_counts_and_runs(params):
                 assert_same_matrix(ours.transform(BIG[:1000]), expected_t)
 
 
+@pytest.mark.parametrize("params", [{}, {"ngram_range": (1, 2), "alternate_sign": False},
+                                    {"analyzer": "char_wb", "ngram_range": (2, 5)}])
+def test_hashing_identical_across_thread_counts(params):
+    expected = sk.HashingVectorizer(**params).transform(BIG)
+    for n in (1, 2, 3, 4, 7, 16):
+        with _with_threads(n):
+            assert_same_matrix(nv.HashingVectorizer(**params).transform(BIG), expected)
+
+
 def test_concurrent_python_threads():
     """Several Python threads fitting and transforming at once."""
-    configs = [{}, {"ngram_range": (1, 2)}, {"min_df": 3}, {"ngram_range": (2, 2), "max_features": 500}]
+    configs = [{}, {"ngram_range": (1, 2)}, {"min_df": 3}, {"ngram_range": (2, 2), "max_features": 500},
+               {"analyzer": "char_wb", "ngram_range": (2, 4), "min_df": 2}]
     expected = {}
     for i, p in enumerate(configs):
         ref = sk.CountVectorizer(**p)
         expected[i] = (ref.fit_transform(BIG), ref.transform(BIG[:500]), ref)
     shared = nv.CountVectorizer(ngram_range=(1, 2)).fit(BIG)
     shared_ref = sk.CountVectorizer(ngram_range=(1, 2)).fit(BIG).transform(BIG[:2000])
+    hasher = nv.HashingVectorizer(analyzer="char", ngram_range=(1, 3))
+    hasher_ref = sk.HashingVectorizer(analyzer="char", ngram_range=(1, 3)).transform(BIG[:1500])
     errors = []
 
     def work(i):
@@ -245,6 +303,7 @@ def test_concurrent_python_threads():
                 assert_same_matrix(ours.transform(BIG[:500]), T)
                 # One fitted estimator shared by every thread.
                 assert_same_matrix(shared.transform(BIG[:2000]), shared_ref)
+                assert_same_matrix(hasher.transform(BIG[:1500]), hasher_ref)
         except BaseException as exc:  # noqa: BLE001
             errors.append(exc)
 
@@ -273,6 +332,11 @@ def test_repeated_fit_does_not_grow_memory():
             v.fit_transform(BIG)
             v.transform(BIG[:2000])
             nv.CountVectorizer(vocabulary=v.vocabulary_).transform(BIG[:3000])
+            c = nv.CountVectorizer(analyzer="char_wb", ngram_range=(2, 4))
+            c.fit_transform(BIG[:3000])
+            c.transform(BIG[:2000])
+            nv.HashingVectorizer(analyzer="char", ngram_range=(1, 3)).transform(BIG[:3000])
+            nv.HashingVectorizer(ngram_range=(1, 2)).transform(BIG)
 
     for _ in range(5):  # warm up allocator pools
         run()

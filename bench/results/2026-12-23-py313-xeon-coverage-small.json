@@ -1,0 +1,473 @@
+{
+  "pairs": 31,
+  "results": [
+    {
+      "estimator": "CountVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.4092161513695227,
+      "transform_speedup": 1.4129450224872122,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 1.6975141056097909,
+      "transform_speedup": 2.6691025524113274,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 2.4160497941950667,
+      "transform_speedup": 3.9228921029157084,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.028864636664422,
+      "transform_speedup": 5.210836642932273,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "ngram_range=(1, 2)",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.4388676579750195,
+      "transform_speedup": 1.5896361853048335,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "ngram_range=(1, 2)",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 1.9516732573071736,
+      "transform_speedup": 2.7795860996774704,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "ngram_range=(1, 2)",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 2.8020607349004636,
+      "transform_speedup": 2.881398030736185,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "ngram_range=(1, 2)",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 3.667039241393684,
+      "transform_speedup": 3.3468336573470596,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "stop_words=english",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.0770046709335694,
+      "transform_speedup": 1.0424688927098558,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "stop_words=english",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 1.3238107684992932,
+      "transform_speedup": 1.5504024945171853,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "stop_words=english",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 2.243489922868627,
+      "transform_speedup": 3.2697317498604477,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "stop_words=english",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 3.859326181948208,
+      "transform_speedup": 4.671678271210855,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 3)",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.6927532302316128,
+      "transform_speedup": 2.3975484732434635,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 3)",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 2.4283502421765997,
+      "transform_speedup": 3.787526355493324,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 3)",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 3.459557988616529,
+      "transform_speedup": 4.462359700768093,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 3)",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.608919477547137,
+      "transform_speedup": 4.9709413869214565,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 5)",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.813517414540009,
+      "transform_speedup": 2.5452546095098976,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 5)",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 2.395961841452738,
+      "transform_speedup": 3.4133371951374634,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 5)",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 3.0215206242848702,
+      "transform_speedup": 4.5074455485401,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 5)",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.037526624683325,
+      "transform_speedup": 5.105010113576937,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.455588732782414,
+      "transform_speedup": 1.536378636736281,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 2.148035906877483,
+      "transform_speedup": 2.7482936272486387,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 2.992934478752978,
+      "transform_speedup": 4.102443947551439,
+      "identical_output": true
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.0426173853767695,
+      "transform_speedup": 4.736462751502754,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.0807014685207506,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 1.5675618023274658,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 3.363964557195441,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "defaults",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.583501779077809,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "ngram_range=(1, 2), norm=None",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.2131823107509898,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "ngram_range=(1, 2), norm=None",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 2.280889480580769,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "ngram_range=(1, 2), norm=None",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 4.046611574019549,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "ngram_range=(1, 2), norm=None",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 5.305735869686127,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.7966494300639908,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 3.53390746198027,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 4.205381345681583,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char_wb, ngram_range=(2, 4)",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.955443239592508,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 2), n_features=1024",
+      "native": true,
+      "docs": 1,
+      "fit_transform_speedup": 1.4058705868151014,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 2), n_features=1024",
+      "native": true,
+      "docs": 10,
+      "fit_transform_speedup": 3.102683363507671,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 2), n_features=1024",
+      "native": true,
+      "docs": 100,
+      "fit_transform_speedup": 3.687834503459909,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=char, ngram_range=(1, 2), n_features=1024",
+      "native": true,
+      "docs": 1000,
+      "fit_transform_speedup": 4.882136994316581,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "tokenizer=split, token_pattern=None",
+      "native": false,
+      "docs": 1,
+      "fit_transform_speedup": 0.9308293746051748,
+      "transform_speedup": 0.9668983778277203,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "tokenizer=split, token_pattern=None",
+      "native": false,
+      "docs": 10,
+      "fit_transform_speedup": 0.9963703514190158,
+      "transform_speedup": 0.993927119763179,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "tokenizer=split, token_pattern=None",
+      "native": false,
+      "docs": 100,
+      "fit_transform_speedup": 0.9755616917744938,
+      "transform_speedup": 1.0114013385035139,
+      "identical_output": true
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": "tokenizer=split, token_pattern=None",
+      "native": false,
+      "docs": 1000,
+      "fit_transform_speedup": 1.052188971326305,
+      "transform_speedup": 1.0028075963224683,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=split",
+      "native": false,
+      "docs": 1,
+      "fit_transform_speedup": 1.0207653100963265,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=split",
+      "native": false,
+      "docs": 10,
+      "fit_transform_speedup": 1.0650868746339142,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=split",
+      "native": false,
+      "docs": 100,
+      "fit_transform_speedup": 1.0013663254328349,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "analyzer=split",
+      "native": false,
+      "docs": 1000,
+      "fit_transform_speedup": 0.9902011006879629,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "dtype=int16, norm=None",
+      "native": false,
+      "docs": 1,
+      "fit_transform_speedup": 0.9669341820417668,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "dtype=int16, norm=None",
+      "native": false,
+      "docs": 10,
+      "fit_transform_speedup": 0.9875247375164923,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "dtype=int16, norm=None",
+      "native": false,
+      "docs": 100,
+      "fit_transform_speedup": 1.0061230437258726,
+      "transform_speedup": null,
+      "identical_output": true
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": "dtype=int16, norm=None",
+      "native": false,
+      "docs": 1000,
+      "fit_transform_speedup": 1.001640054822522,
+      "transform_speedup": null,
+      "identical_output": true
+    }
+  ]
+}

@@ -13,7 +13,8 @@
 // is above 0x20, the order of "t1 t2 ..." strings equals the lexicographic
 // order of their token sequences, shorter sequence first on a common prefix.
 // So features are sorted as sequences of token ranks without building any
-// joined string.
+// joined string. The char analyzers' n-grams are kept as single "tokens"
+// (one per distinct n-gram string), so the same argument holds trivially.
 //
 // Output matches CountVectorizer.fit_transform after _limit_features and
 // _sort_features: each row lists its features in ascending first-seen order
@@ -29,6 +30,7 @@
 #include <utility>
 #include <vector>
 
+#include "analyze.hpp"
 #include "ngram.hpp"
 #include "parallel.hpp"
 #include "tokenize.hpp"
@@ -56,8 +58,10 @@ struct FitChunk {
 };
 
 struct FitParams {
+    int mode = kWord;  // AnalyzerMode
     int min_n = 1, max_n = 1;
     const StringTable *stop = nullptr;
+    const WordTable *spaces = nullptr;  // char modes
     bool prune = false;
     double low = 0, high = 0;  // keep features with low <= df <= high
 };
@@ -90,6 +94,27 @@ inline void count_chunk(const WordTable &wt, const FitParams &p, const std::stri
             ++c.cnt[s.pos];
         }
     };
+
+    if (p.mode != kWord) {
+        // Character n-grams: each feature is one "token" (its own string),
+        // so the rest of the pipeline (merge, sort, rows) is unchanged.
+        AnalyzerSpec spec;
+        spec.mode = p.mode;
+        spec.min_n = p.min_n;
+        spec.max_n = p.max_n;
+        spec.spaces = p.spaces;
+        Analyzer an(spec);
+        for (size_t d = 0; d < n_docs; ++d) {
+            ++doc_no;
+            const size_t before = c.cnt.size();
+            an.run(docs[d], [&](std::string_view f) {
+                feature(c.feats.unigram(static_cast<uint32_t>(c.toks.get_or_insert(f))));
+            });
+            c.nnz.push_back(static_cast<uint32_t>(c.cnt.size() - before));
+        }
+        c.df.resize(c.feats.size());
+        return;
+    }
 
     for (size_t d = 0; d < n_docs; ++d) {
         ++doc_no;  // a chunk holds fewer than 2^32 documents
@@ -219,9 +244,13 @@ inline void fit_vocab(const WordTable &wt, const FitParams &p, const std::string
     const size_t n_tok = r.gtok.size();
     std::vector<int32_t> order(n_tok);
     for (size_t i = 0; i < n_tok; ++i) order[i] = static_cast<int32_t>(i);
+    // First two bytes (a one-byte term, from the char analyzers, has 0 as
+    // its second; it sorts first among terms sharing its first byte, and
+    // ties within a bucket are left to the full comparison).
     auto tok_bucket = [&](int32_t id) -> size_t {
-        std::string_view s = r.gtok.term(id);  // tokens have >= 2 bytes
-        return (size_t(static_cast<unsigned char>(s[0])) << 8) | static_cast<unsigned char>(s[1]);
+        std::string_view s = r.gtok.term(id);  // terms are never empty
+        const size_t b1 = s.size() > 1 ? static_cast<unsigned char>(s[1]) : 0;
+        return (size_t(static_cast<unsigned char>(s[0])) << 8) | b1;
     };
     parallel_sort(order, 65536, tok_bucket,
                   [&](int32_t a, int32_t b) { return r.gtok.term(a) < r.gtok.term(b); },
@@ -249,6 +278,9 @@ inline void fit_vocab(const WordTable &wt, const FitParams &p, const std::string
         c.first.resize(nf);
     });
     std::vector<std::vector<int32_t>>().swap(tok_gid);
+    // Every term now lives in gtok; the chunks' own tables (all distinct
+    // n-gram strings, for the char analyzers) are no longer needed.
+    for (FitChunk &c : r.chunks) c.toks = StringTable();
 
     // 4. Merge. Each shard owns the features whose hash maps to it and visits
     // the chunks in order, so "first" marks the chunk a feature first occurs in.

@@ -1,0 +1,379 @@
+{
+  "meta": {
+    "python": "3.13.18",
+    "sklearn": "1.10.0",
+    "numpy": "2.5.5",
+    "vectorizerkit": "0.1.0.dev0",
+    "threads": 4,
+    "machine": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "corpus": {
+      "docs": 20000,
+      "tokens_per_doc": 150,
+      "vocab": 30000,
+      "analyzer_tokens": 3000000,
+      "chars": 22976364,
+      "unseen_docs_for_transform": 5000,
+      "char_analyzer_docs": 5000,
+      "char_analyzer_unseen_docs": 1250
+    },
+    "repeat": 3
+  },
+  "results": [
+    {
+      "estimator": "CountVectorizer",
+      "params": {},
+      "fit_transform_s": {
+        "sklearn": 2.823015252999994,
+        "vectorizerkit": 0.20932140600007187
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 941.0050843333314,
+        "vectorizerkit": 69.77380200002396
+      },
+      "fit_transform_speedup": 13.486510084874094,
+      "transform_s": {
+        "sklearn": 0.43318044499983444,
+        "vectorizerkit": 0.029148463999717933
+      },
+      "transform_speedup": 14.861175703941939,
+      "identical_output": true,
+      "n_features": 29999
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "ngram_range": "(1, 2)"
+      },
+      "fit_transform_s": {
+        "sklearn": 12.101415149000331,
+        "vectorizerkit": 1.3992884909998793
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 4033.805049666777,
+        "vectorizerkit": 466.4294969999598
+      },
+      "fit_transform_speedup": 8.648263190068198,
+      "transform_s": {
+        "sklearn": 1.294295804000285,
+        "vectorizerkit": 0.3117899219996616
+      },
+      "transform_speedup": 4.151179087827251,
+      "identical_output": true,
+      "n_features": 1528008
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "stop_words": "english",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 2.3399501890003194,
+        "vectorizerkit": 0.2301819690001139
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 779.9833963334398,
+        "vectorizerkit": 76.72732300003796
+      },
+      "fit_transform_speedup": 10.165653718077117,
+      "transform_s": {
+        "sklearn": 0.5890637219999917,
+        "vectorizerkit": 0.03169105500001024
+      },
+      "transform_speedup": 18.587696812233023,
+      "identical_output": true,
+      "n_features": 29989
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": {},
+      "fit_transform_s": {
+        "sklearn": 2.3931775569999445,
+        "vectorizerkit": 0.22424805899981948
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 797.7258523333148,
+        "vectorizerkit": 74.74935299993982
+      },
+      "fit_transform_speedup": 10.672010128755991,
+      "transform_s": {
+        "sklearn": 0.3408101639997767,
+        "vectorizerkit": 0.028512312000202655
+      },
+      "transform_speedup": 11.953087634470132,
+      "identical_output": true,
+      "n_features": 29999
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "ngram_range": "(1, 2)",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 7.670879656000125,
+        "vectorizerkit": 0.6672254550003345
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 2556.9598853333746,
+        "vectorizerkit": 222.40848500011148
+      },
+      "fit_transform_speedup": 11.496683165357172,
+      "transform_s": {
+        "sklearn": 1.1568479560000924,
+        "vectorizerkit": 0.10111465199997838
+      },
+      "transform_speedup": 11.440952751341515,
+      "identical_output": true,
+      "n_features": 274728
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": {
+        "ngram_range": "(1, 3)",
+        "min_df": "2",
+        "sublinear_tf": "True"
+      },
+      "fit_transform_s": {
+        "sklearn": 11.86940980999998,
+        "vectorizerkit": 1.3890035519998492
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 3956.469936666659,
+        "vectorizerkit": 463.0011839999497
+      },
+      "fit_transform_speedup": 8.54526958761965,
+      "transform_s": {
+        "sklearn": 1.265647328000341,
+        "vectorizerkit": 0.1430595860001631
+      },
+      "transform_speedup": 8.846994202813491,
+      "identical_output": true,
+      "n_features": 370557
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": {},
+      "fit_transform_s": {
+        "sklearn": 1.9123895439997796,
+        "vectorizerkit": 0.11949097999968217
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 637.4631813332599,
+        "vectorizerkit": 39.83032666656072
+      },
+      "fit_transform_speedup": 16.00446781844844,
+      "transform_s": {
+        "sklearn": 0.35216540500005067,
+        "vectorizerkit": 0.03145741200023622
+      },
+      "transform_speedup": 11.194989753047905,
+      "identical_output": true,
+      "n_features": 1048576
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": {
+        "ngram_range": "(1, 2)"
+      },
+      "fit_transform_s": {
+        "sklearn": 4.28491896100013,
+        "vectorizerkit": 0.24572124899987102
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 1428.3063203333768,
+        "vectorizerkit": 81.907082999957
+      },
+      "fit_transform_speedup": 17.438129500157228,
+      "transform_s": {
+        "sklearn": 0.6106964479999988,
+        "vectorizerkit": 0.06198996399962198
+      },
+      "transform_speedup": 9.851537387628147,
+      "identical_output": true,
+      "n_features": 1048576
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": {
+        "alternate_sign": "False",
+        "norm": "None",
+        "n_features": "262144"
+      },
+      "fit_transform_s": {
+        "sklearn": 1.3860616340002707,
+        "vectorizerkit": 0.12439046500003315
+      },
+      "docs": 20000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 462.0205446667569,
+        "vectorizerkit": 41.46348833334438
+      },
+      "fit_transform_speedup": 11.142828624363624,
+      "transform_s": {
+        "sklearn": 0.3904409459996714,
+        "vectorizerkit": 0.02930868700013889
+      },
+      "transform_speedup": 13.321679882753573,
+      "identical_output": true,
+      "n_features": 262144
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "analyzer": "char",
+        "ngram_range": "(1, 3)"
+      },
+      "fit_transform_s": {
+        "sklearn": 4.749273307999829,
+        "vectorizerkit": 0.39908920699963346
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 6332.364410666439,
+        "vectorizerkit": 532.1189426661779
+      },
+      "fit_transform_speedup": 11.900279999314014,
+      "transform_s": {
+        "sklearn": 1.2787568300000203,
+        "vectorizerkit": 0.0791975359998105
+      },
+      "transform_speedup": 16.146421903871857,
+      "identical_output": true,
+      "n_features": 21102
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "analyzer": "char_wb",
+        "ngram_range": "(2, 5)"
+      },
+      "fit_transform_s": {
+        "sklearn": 11.392452147000313,
+        "vectorizerkit": 1.14508811099995
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 15189.936196000417,
+        "vectorizerkit": 1526.7841479999333
+      },
+      "fit_transform_speedup": 9.948974264567148,
+      "transform_s": {
+        "sklearn": 2.483366751000176,
+        "vectorizerkit": 0.17433975700032533
+      },
+      "transform_speedup": 14.244408697871144,
+      "identical_output": true,
+      "n_features": 304164
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": {
+        "analyzer": "char_wb",
+        "ngram_range": "(2, 4)",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 9.376650534999953,
+        "vectorizerkit": 0.89572920899991
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 12502.200713333272,
+        "vectorizerkit": 1194.30561199988
+      },
+      "fit_transform_speedup": 10.468175471769053,
+      "transform_s": {
+        "sklearn": 2.212134854999931,
+        "vectorizerkit": 0.15065647899973555
+      },
+      "transform_speedup": 14.683303829261893,
+      "identical_output": true,
+      "n_features": 140585
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "analyzer": "char",
+        "ngram_range": "(2, 5)",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 15.919591529000172,
+        "vectorizerkit": 1.7777112909998323
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 21226.122038666894,
+        "vectorizerkit": 2370.2817213331095
+      },
+      "fit_transform_speedup": 8.95510514536169,
+      "transform_s": {
+        "sklearn": 3.2985029880001093,
+        "vectorizerkit": 0.23473161799984155
+      },
+      "transform_speedup": 14.052231293367287,
+      "identical_output": true,
+      "n_features": 454000
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": {
+        "analyzer": "char_wb",
+        "ngram_range": "(2, 4)"
+      },
+      "fit_transform_s": {
+        "sklearn": 6.574607487999856,
+        "vectorizerkit": 0.45636444999991
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 8766.143317333142,
+        "vectorizerkit": 608.4859333332133
+      },
+      "fit_transform_speedup": 14.406484747006811,
+      "transform_s": {
+        "sklearn": 1.5515010239996627,
+        "vectorizerkit": 0.10682804099997156
+      },
+      "transform_speedup": 14.523349950787507,
+      "identical_output": true,
+      "n_features": 1048576
+    },
+    {
+      "estimator": "HashingVectorizer",
+      "params": {
+        "analyzer": "char",
+        "ngram_range": "(1, 3)",
+        "n_features": "262144"
+      },
+      "fit_transform_s": {
+        "sklearn": 6.467042562000188,
+        "vectorizerkit": 0.43967363800038584
+      },
+      "docs": 5000,
+      "fit_transform_ns_per_token": {
+        "sklearn": 8622.72341600025,
+        "vectorizerkit": 586.2315173338477
+      },
+      "fit_transform_speedup": 14.708733940501824,
+      "transform_s": {
+        "sklearn": 1.314856239999699,
+        "vectorizerkit": 0.09852928500004055
+      },
+      "transform_speedup": 13.344826769007387,
+      "identical_output": true,
+      "n_features": 262144
+    }
+  ]
+}
