@@ -1,0 +1,29 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "nanobind>=2.4"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "nativevec"
+version = "0.1.0.dev0"
+description = "Native drop-in replacements for scikit-learn's text vectorizers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "BSD-3-Clause" }
+dependencies = [
+    "numpy>=1.22",
+    "scipy>=1.8",
+    # The wrapper overrides a private scikit-learn method (_count_vocab), so
+    # the range is pinned to the versions the parity suite has been run on.
+    "scikit-learn>=1.10,<1.11",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.build-type = "Release"
+wheel.packages = ["python/nativevec"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
