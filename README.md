@@ -1,8 +1,8 @@
 # vectorizerkit
 
-Native (C++17, nanobind) drop-in replacements for scikit-learn's
-`CountVectorizer`, `TfidfVectorizer` and `HashingVectorizer`, with output
-checked bit-for-bit against scikit-learn.
+Fast C++ drop-in replacements for scikit-learn's CountVectorizer, TfidfVectorizer and HashingVectorizer, with identical output and the same API.
+
+Built in C++17 with nanobind. Output is checked bit-for-bit against scikit-learn.
 
 ```python
 from vectorizerkit import CountVectorizer, TfidfVectorizer, HashingVectorizer
