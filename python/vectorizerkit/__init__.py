@@ -5,6 +5,9 @@ from ._vectorizers import (
     HashingVectorizer,
     NativeFallbackWarning,
     TfidfVectorizer,
+    get_num_threads,
+    set_fallback_warnings,
+    set_num_threads,
 )
 
 __version__ = "0.1.0.dev0"
@@ -13,4 +16,7 @@ __all__ = [
     "TfidfVectorizer",
     "HashingVectorizer",
     "NativeFallbackWarning",
+    "get_num_threads",
+    "set_num_threads",
+    "set_fallback_warnings",
 ]

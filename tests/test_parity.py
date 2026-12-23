@@ -62,9 +62,8 @@ def assert_same_fitted(ours, ref):
         type(v) for v in ref.vocabulary_.values()
     ]
     np.testing.assert_array_equal(ours.get_feature_names_out(), ref.get_feature_names_out())
-    ours_attrs = {k for k in vars(ours) if k.endswith("_") and not k.startswith("__")}
-    ref_attrs = {k for k in vars(ref) if k.endswith("_") and not k.startswith("__")}
-    assert ours_attrs == ref_attrs
+    # Same instance attributes, fitted or private (nothing extra left behind).
+    assert set(vars(ours)) == set(vars(ref))
     if hasattr(ref, "idf_") and getattr(ref, "use_idf", False):
         assert ours.idf_.tobytes() == ref.idf_.tobytes()
 
@@ -297,11 +296,11 @@ def test_estimator_api():
     assert repr(nv.CountVectorizer(min_df=3)) == "CountVectorizer(min_df=3)"
 
 
-def test_hashing_fallback():
+def test_hashing_is_sklearn():
+    """HashingVectorizer is scikit-learn's implementation (not native yet)."""
     docs = corpus("unicode")
     for params in ({}, {"n_features": 2**10, "alternate_sign": False, "norm": "l1"}):
-        with pytest.warns(nv.NativeFallbackWarning):
-            a = nv.HashingVectorizer(**params).fit_transform(docs)
+        a = nv.HashingVectorizer(**params).fit_transform(docs)
         b = sk.HashingVectorizer(**params).fit_transform(docs)
         assert_same_matrix(a, b)
 

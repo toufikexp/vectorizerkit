@@ -7,6 +7,9 @@ the default token pattern. Every timed native result is also checked for
 exact equality with scikit-learn's.
 
     python bench/bench_fit_transform.py --docs 20000 --tokens 150 --repeat 5
+
+The native core uses vectorizerkit.get_num_threads() threads for large
+inputs (VECTORIZERKIT_NUM_THREADS overrides it).
 """
 
 from __future__ import annotations
@@ -90,8 +93,11 @@ def main():
         ("CountVectorizer", {"ngram_range": (1, 2)}),
         ("CountVectorizer", {"stop_words": "english", "min_df": 2}),
         ("TfidfVectorizer", {}),
+        ("CountVectorizer", {"ngram_range": (1, 2), "min_df": 2}),
+        ("TfidfVectorizer", {"ngram_range": (1, 3), "min_df": 2, "sublinear_tf": True}),
     ]
     rows = []
+    nv.set_fallback_warnings(True)
     warnings.simplefilter("error", nv.NativeFallbackWarning)
     for cls_name, params in cases:
         sk_cls, nv_cls = getattr(sk, cls_name), getattr(nv, cls_name)
@@ -133,6 +139,7 @@ def main():
         "sklearn": sklearn.__version__,
         "numpy": np.__version__,
         "vectorizerkit": nv.__version__,
+        "threads": nv.get_num_threads(),
         "machine": platform.machine(),
         "cpu": _cpu_name(),
         "cpus": os.cpu_count(),

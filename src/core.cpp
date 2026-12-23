@@ -5,9 +5,14 @@
 // implementation's semantics exactly: preprocessing goes through the same
 // Python callables (str.lower, sklearn's preprocessor, decode), tokenization
 // follows Python's re rules for \b\w\w+\b, stop words are removed before
-// n-grams, n-grams are joined by a single space and generated in the same
-// order, and vocabulary ids are assigned in first-seen order so the returned
-// dict has the same insertion order as scikit-learn's.
+// n-grams, and n-grams are generated in the same order. When fitting, it also
+// applies the document-frequency bounds and the sorting that scikit-learn's
+// _limit_features and _sort_features would apply next (see fit.hpp), so the
+// O(vocabulary) work runs in C++ and in parallel.
+//
+// Preprocessing holds the GIL; tokenizing, counting, merging and sorting run
+// without it, on several threads for large inputs. Work is split into fixed
+// contiguous chunks, so the output is identical for every thread count.
 //
 // Anything the native path cannot reproduce bit-for-bit raises
 // NativeUnsupported; the Python wrapper then reruns scikit-learn's own code.
@@ -21,12 +26,17 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <exception>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include "counter.hpp"
+#include "fit.hpp"
+#include "parallel.hpp"
 
 namespace nb = nanobind;
 using namespace vectorizerkit;
@@ -38,8 +48,6 @@ WordTable g_word_table;  // filled once at import, read-only afterwards
 struct NativeUnsupported : std::runtime_error {
     using std::runtime_error::runtime_error;
 };
-
-constexpr size_t kChunkDocs = 4096;
 
 template <class T>
 nb::ndarray<nb::numpy, T, nb::ndim<1>> to_numpy(std::vector<T> &&v) {
@@ -67,16 +75,19 @@ void fill_table(StringTable &t, nb::handle seq) {
     }
 }
 
-// Fixed vocabulary (transform, or a user-supplied vocabulary). Lookups start
-// in the Python dict itself, which costs nothing up front; once the input seen
-// so far is large relative to the vocabulary, a native table is built from
-// the dict and the rest runs without the GIL. Both give identical indices.
+// A stop-word list prepared once, for immutable lists that are used again
+// (such as scikit-learn's English list). Read-only after construction.
+struct StopWords {
+    StringTable table;
+};
+
+// Fixed vocabulary (transform, or a user-supplied vocabulary). Small batches
+// look features up in the Python dict itself, which costs nothing up front;
+// large batches first copy the dict into a native table and then run without
+// the GIL, in parallel. Both give identical indices.
 struct FixedVocab {
     PyObject *dict = nullptr;  // borrowed from the caller for the whole call
     int64_t n_features = 0;
-    StringTable table;
-    std::vector<int32_t> ext;  // table id -> column index
-    bool table_ready = false;
 
     static int64_t check(int64_t v, int64_t n) {
         if (v < 0 || v >= n) throw NativeUnsupported("vocabulary index out of range");
@@ -118,110 +129,335 @@ struct FixedVocab {
     // GIL not required.
     static int64_t lookup_table(void *ctx, std::string_view f) {
         auto *fv = static_cast<FixedVocab *>(ctx);
-        int32_t id = fv->table.find(f);
-        return id < 0 ? -1 : fv->ext[id];
+        const uint64_t h = hash_bytes(f.data(), f.size());
+        const Shard &sh = fv->shards[fv->shard_of(h)];
+        const int32_t id = sh.table.find(f, h);
+        return id < 0 ? -1 : sh.ext[id];
     }
 
-    // GIL held. Keys that are not str, or not UTF-8 encodable, can never
-    // equal a token of a natively processed document, so they are skipped.
-    void build_table() {
+    // Native table, split by hash into shards that are filled in parallel.
+    struct Shard {
+        StringTable table;
+        std::vector<int32_t> ext;  // table id -> column index
+    };
+    std::vector<Shard> shards;
+    size_t shard_of(uint64_t h) const { return static_cast<size_t>((h >> 40) % shards.size()); }
+
+    // Called with the GIL held; releases it while filling the shards. Keys
+    // that are not str, or not UTF-8 encodable, can never equal a token of a
+    // natively processed document, so they are skipped.
+    void build_table(int n_threads) {
+        std::vector<nb::object> hold;  // keeps key buffers alive without the GIL
+        std::vector<std::string_view> keys;
+        std::vector<int32_t> cols;
+        const size_t n = static_cast<size_t>(PyDict_Size(dict));
+        hold.reserve(n);
+        keys.reserve(n);
+        cols.reserve(n);
         Py_ssize_t pos = 0;
         PyObject *k, *v;
         while (PyDict_Next(dict, &pos, &k, &v)) {
             std::string_view sv;
             if (!PyUnicode_Check(k) || !utf8_view(k, sv)) continue;
-            int32_t id = table.get_or_insert(sv);
-            if (static_cast<size_t>(id) >= ext.size()) ext.resize(id + 1);
-            ext[id] = static_cast<int32_t>(value_index(v, n_features));
+            cols.push_back(static_cast<int32_t>(value_index(v, n_features)));
+            keys.push_back(sv);
+            hold.push_back(nb::borrow(k));
         }
-        table_ready = true;
+        const int t = keys.size() < 50000 ? 1 : std::max(1, n_threads);
+        shards.assign(static_cast<size_t>(t), Shard{});
+        nb::gil_scoped_release nogil;
+        std::vector<uint64_t> hashes(keys.size());
+        parallel_for(static_cast<size_t>(t), t, [&](size_t w) {
+            const size_t a = keys.size() * w / t, b = keys.size() * (w + 1) / t;
+            for (size_t i = a; i < b; ++i) hashes[i] = hash_bytes(keys[i].data(), keys[i].size());
+        });
+        parallel_for(static_cast<size_t>(t), t, [&](size_t s) {
+            Shard &sh = shards[s];
+            for (size_t i = 0; i < keys.size(); ++i) {
+                if (shard_of(hashes[i]) != s) continue;
+                const int32_t id = sh.table.get_or_insert(keys[i], hashes[i]);
+                if (static_cast<size_t>(id) >= sh.ext.size()) sh.ext.resize(id + 1);
+                sh.ext[id] = cols[i];
+            }
+        });
     }
 };
 
+// Contiguous chunks of roughly equal byte size, at least min_bytes each.
+std::vector<size_t> chunk_bounds(const std::vector<std::string_view> &views, size_t total_bytes,
+                                 size_t n_chunks) {
+    std::vector<size_t> b{0};
+    const size_t n = views.size();
+    if (n_chunks > 1 && n > 1) {
+        size_t acc = 0;
+        size_t k = 1;
+        for (size_t i = 0; i < n && k < n_chunks; ++i) {
+            acc += views[i].size() + 1;
+            if (acc * n_chunks >= (total_bytes + n) * k && i + 1 < n) {
+                b.push_back(i + 1);
+                ++k;
+            }
+        }
+    }
+    b.push_back(n);
+    return b;
+}
+
+// The vocabulary dict: kept features in first-seen order, each mapped to its
+// column. Key bytes are joined without the GIL (in parallel); only object
+// creation and insertion hold it.
+nb::object build_vocab_dict(const FitResult &r, int n_threads) {
+    std::vector<int32_t> ids;
+    std::vector<size_t> off;
+    std::vector<char> buf;
+    std::vector<uint8_t> ascii;
+    {
+        nb::gil_scoped_release nogil;
+        ids.reserve(r.n_kept);
+        for (size_t g = 0; g < r.col.size(); ++g)
+            if (r.col[g] >= 0) ids.push_back(static_cast<int32_t>(g));
+        const size_t n = ids.size();
+        off.assign(n + 1, 0);
+        ascii.assign(n, 1);
+        const int t = n < 50000 ? 1 : n_threads;
+        auto part = [&](size_t w, size_t &lo, size_t &hi) {
+            lo = n * w / t;
+            hi = n * (w + 1) / t;
+        };
+        parallel_for(t, t, [&](size_t w) {
+            size_t lo, hi;
+            part(w, lo, hi);
+            for (size_t i = lo; i < hi; ++i) {
+                const uint32_t k = r.glen[ids[i]];
+                const uint32_t *tk = r.gtoks[ids[i]];
+                size_t len = k - 1;
+                for (uint32_t j = 0; j < k; ++j) len += r.tok_by_rank[tk[j]].size();
+                off[i + 1] = len;
+            }
+        });
+        for (size_t i = 0; i < n; ++i) off[i + 1] += off[i];
+        buf.resize(off[n]);
+        parallel_for(t, t, [&](size_t w) {
+            size_t lo, hi;
+            part(w, lo, hi);
+            for (size_t i = lo; i < hi; ++i) {
+                const uint32_t k = r.glen[ids[i]];
+                const uint32_t *tk = r.gtoks[ids[i]];
+                char *p = buf.data() + off[i];
+                unsigned char hi_bits = 0;
+                for (uint32_t j = 0; j < k; ++j) {
+                    if (j) *p++ = ' ';
+                    std::string_view tok = r.tok_by_rank[tk[j]];
+                    std::memcpy(p, tok.data(), tok.size());
+                    for (char c : tok) hi_bits |= static_cast<unsigned char>(c);
+                    p += tok.size();
+                }
+                ascii[i] = hi_bits < 0x80;
+            }
+        });
+    }
+
+    const size_t n = ids.size();
+#if PY_VERSION_HEX < 0x030E0000
+    nb::object out = nb::steal(_PyDict_NewPresized(static_cast<Py_ssize_t>(n)));
+#else
+    nb::object out = nb::steal(PyDict_New());
+#endif
+    if (!out.is_valid()) throw nb::python_error();
+    for (size_t i = 0; i < n; ++i) {
+        const char *s = buf.data() + off[i];
+        const Py_ssize_t len = static_cast<Py_ssize_t>(off[i + 1] - off[i]);
+        PyObject *key;
+        if (ascii[i]) {
+            key = PyUnicode_New(len, 127);
+            if (key) std::memcpy(PyUnicode_DATA(key), s, static_cast<size_t>(len));
+        } else {
+            key = PyUnicode_DecodeUTF8(s, len, "strict");
+        }
+        if (!key) throw nb::python_error();
+        PyObject *val = PyLong_FromLong(r.col[ids[i]]);
+        if (!val) {
+            Py_DECREF(key);
+            throw nb::python_error();
+        }
+        const int rc = PyDict_SetItem(out.ptr(), key, val);
+        Py_DECREF(key);
+        Py_DECREF(val);
+        if (rc < 0) throw nb::python_error();
+    }
+    return out;
+}
+
+// Returns (vocabulary or None, values int32, indices int32, indptr int64).
+//
+// Fit mode (fixed_vocab is None): the vocabulary holds the features whose
+// document frequency is within [low, high] when prune is set (all of them if
+// none would be left), in first-seen insertion order, each mapped to its rank
+// in sorted order; the matrix already uses those ranks as columns, with each
+// row in first-seen order. That is exactly the state scikit-learn reaches
+// after _limit_features and _sort_features.
+//
+// Fixed mode: columns are the vocabulary's own indices, rows sorted by
+// column, like scikit-learn's transform.
 nb::tuple count_vocab(nb::list docs, nb::object decode, bool decode_all, bool lower,
                       nb::object preprocessor, nb::object stop_words, int min_n, int max_n,
-                      nb::object fixed_vocab) {
+                      nb::object fixed_vocab, bool prune, double low, double high,
+                      int n_threads, size_t min_parallel_bytes) {
     if (min_n < 1 || max_n < min_n)
         throw NativeUnsupported("ngram_range outside the natively supported domain");
 
-    Counter c(g_word_table, min_n, max_n);
-    if (!stop_words.is_none()) {
-        fill_table(c.stop, stop_words);
-        c.has_stop = c.stop.size() > 0;
+    StringTable stop;
+    const StringTable *stop_ptr = nullptr;
+    if (nb::isinstance<StopWords>(stop_words)) {
+        stop_ptr = &nb::cast<const StopWords &>(stop_words).table;
+    } else if (!stop_words.is_none()) {
+        fill_table(stop, stop_words);
+        stop_ptr = &stop;
     }
+    if (stop_ptr && stop_ptr->size() == 0) stop_ptr = nullptr;
+
     FixedVocab fv;
-    size_t bytes_seen = 0;
     if (!fixed_vocab.is_none()) {
         if (!PyDict_CheckExact(fixed_vocab.ptr()))
             throw NativeUnsupported("vocabulary_ is not a plain dict");
         fv.dict = fixed_vocab.ptr();
         fv.n_features = static_cast<int64_t>(PyDict_Size(fv.dict));
-        c.set_fixed(static_cast<size_t>(fv.n_features), &FixedVocab::lookup_dict, &fv);
     }
 
+    // Phase 1 (GIL held): decode and preprocess through Python callables.
     const bool has_prep = !preprocessor.is_none();
     const size_t n_docs = docs.size();
     std::vector<nb::object> keep;
     std::vector<std::string_view> views;
-    keep.reserve(kChunkDocs);
-    views.reserve(kChunkDocs);
-
-    for (size_t start = 0; start < n_docs; start += kChunkDocs) {
-        const size_t stop = std::min(n_docs, start + kChunkDocs);
-        keep.clear();
-        views.clear();
-        // Phase 1 (GIL held): decode and preprocess through Python callables.
-        for (size_t i = start; i < stop; ++i) {
-            nb::object d = docs[i];
-            if (decode_all || !PyUnicode_Check(d.ptr())) d = decode(d);
+    keep.reserve(n_docs);
+    views.reserve(n_docs);
+    size_t total_bytes = 0;
+    for (size_t i = 0; i < n_docs; ++i) {
+        nb::object d = docs[i];
+        if (decode_all || !PyUnicode_Check(d.ptr())) d = decode(d);
+        if (!PyUnicode_Check(d.ptr()))
+            throw NativeUnsupported("a document is not a str after decoding");
+        if (has_prep) {
+            d = preprocessor(d);
             if (!PyUnicode_Check(d.ptr()))
-                throw NativeUnsupported("a document is not a str after decoding");
-            if (has_prep) {
-                d = preprocessor(d);
-                if (!PyUnicode_Check(d.ptr()))
-                    throw NativeUnsupported("the preprocessor returned a non-str");
-            } else if (lower) {
-                d = d.attr("lower")();
-                if (!PyUnicode_Check(d.ptr()))
-                    throw NativeUnsupported("str.lower returned a non-str");
-            }
-            std::string_view sv;
-            if (!utf8_view(d.ptr(), sv))
-                throw NativeUnsupported("a document contains lone surrogates");
-            views.push_back(sv);
-            keep.push_back(std::move(d));
+                throw NativeUnsupported("the preprocessor returned a non-str");
+        } else if (lower) {
+            d = d.attr("lower")();
+            if (!PyUnicode_Check(d.ptr()))
+                throw NativeUnsupported("str.lower returned a non-str");
         }
-        // Phase 2: tokenize, n-grams, count. Without the GIL unless the
-        // fixed vocabulary is still being read from the Python dict.
-        if (c.fixed() && !fv.table_ready) {
-            for (auto sv : views) bytes_seen += sv.size();
-            // Building costs ~100 ns per term; dict lookups cost ~40 ns more
-            // per token (~6-7 bytes) than the table.
-            if (bytes_seen > 16 * static_cast<size_t>(fv.n_features)) {
-                fv.build_table();
-                c.set_lookup(&FixedVocab::lookup_table, &fv);
-            }
-        }
-        if (!c.fixed() || fv.table_ready) {
-            nb::gil_scoped_release nogil;
-            for (auto sv : views) c.add_doc(sv);
-        } else {
-            for (auto sv : views) c.add_doc(sv);
-        }
+        std::string_view sv;
+        if (!utf8_view(d.ptr(), sv))
+            throw NativeUnsupported("a document contains lone surrogates");
+        views.push_back(sv);
+        total_bytes += sv.size();
+        keep.push_back(std::move(d));
     }
 
-    nb::object vocab = nb::none();
-    if (!c.fixed()) {
-        nb::dict out;
-        for (size_t id = 0; id < c.vocab.size(); ++id) {
-            std::string_view t = c.vocab.term(static_cast<int32_t>(id));
-            nb::str key(t.data(), t.size());
-            out[key] = nb::int_(id);
+    int threads = std::max(1, n_threads);
+    if (total_bytes < min_parallel_bytes) threads = 1;
+    const std::vector<size_t> bounds =
+        chunk_bounds(views, total_bytes, threads > 1 ? 2 * static_cast<size_t>(threads) : 1);
+    threads = std::min<int>(threads, static_cast<int>(bounds.size() - 1));
+
+    if (fixed_vocab.is_none()) {
+        FitParams p;
+        p.min_n = min_n;
+        p.max_n = max_n;
+        p.stop = stop_ptr;
+        p.prune = prune;
+        p.low = low;
+        p.high = high;
+        FitResult r;
+        {
+            nb::gil_scoped_release nogil;
+            fit_vocab(g_word_table, p, views.data(), n_docs, bounds, threads, r);
         }
-        vocab = std::move(out);
+        nb::object vocab;
+        if (threads <= 1) {
+            {
+                nb::gil_scoped_release nogil;
+                fit_rows(1, r);
+            }
+            vocab = build_vocab_dict(r, 1);
+        } else {
+            // Rows are built on other threads while this one, holding the
+            // GIL, creates the vocabulary dict.
+            std::exception_ptr rows_err;
+            std::thread rows([&] {
+                try {
+                    fit_rows(threads, r);
+                } catch (...) {
+                    rows_err = std::current_exception();
+                }
+            });
+            try {
+                vocab = build_vocab_dict(r, threads);
+            } catch (...) {
+                nb::gil_scoped_release nogil;
+                rows.join();
+                throw;
+            }
+            {
+                nb::gil_scoped_release nogil;
+                rows.join();
+            }
+            if (rows_err) std::rethrow_exception(rows_err);
+        }
+        return nb::make_tuple(vocab, to_numpy(std::move(r.values)),
+                              to_numpy(std::move(r.indices)), to_numpy(std::move(r.indptr)));
     }
-    return nb::make_tuple(vocab, to_numpy(std::move(c.values_)), to_numpy(std::move(c.indices_)),
-                          to_numpy(std::move(c.indptr_)));
+
+    // Fixed vocabulary. Reading the Python dict costs nothing up front but
+    // ~150 ns per feature looked up, with the GIL held; a native table costs
+    // ~30 ns per term to read out of the dict plus ~100 ns per term to fill
+    // (spread over the threads), then lookups are cheap and parallel. So the
+    // table is built only when the batch is large relative to the vocabulary.
+    const size_t nf = static_cast<size_t>(fv.n_features);
+    const size_t n_orders = static_cast<size_t>(max_n - min_n + 1);
+    const size_t per_term = threads > 1 ? 4 : 12;  // bytes of text, ~7 per token
+    // ~1 ns per slot to set up a dense counter vs ~15 ns per hit to sort.
+    auto dense_for = [&](size_t bytes) { return nf <= 2 * bytes * n_orders; };
+    if (total_bytes * n_orders <= per_term * nf) {
+        FixedCounter c(g_word_table, min_n, max_n, stop_ptr, nf, dense_for(total_bytes),
+                       &FixedVocab::lookup_dict, &fv);
+        for (auto sv : views) c.add_doc(sv);
+        return nb::make_tuple(nb::none(), to_numpy(std::move(c.values_)),
+                              to_numpy(std::move(c.indices_)), to_numpy(std::move(c.indptr_)));
+    }
+    fv.build_table(threads);
+    const size_t n_chunks = bounds.size() - 1;
+    std::vector<std::vector<int32_t>> vals(n_chunks), idx(n_chunks);
+    std::vector<std::vector<int64_t>> ptr(n_chunks);
+    std::vector<int32_t> values, indices;
+    std::vector<int64_t> indptr;
+    {
+        nb::gil_scoped_release nogil;
+        parallel_for(n_chunks, threads, [&](size_t k) {
+            size_t bytes = 0;
+            for (size_t i = bounds[k]; i < bounds[k + 1]; ++i) bytes += views[i].size();
+            FixedCounter c(g_word_table, min_n, max_n, stop_ptr, nf, dense_for(bytes),
+                           &FixedVocab::lookup_table, &fv);
+            for (size_t i = bounds[k]; i < bounds[k + 1]; ++i) c.add_doc(views[i]);
+            vals[k] = std::move(c.values_);
+            idx[k] = std::move(c.indices_);
+            ptr[k] = std::move(c.indptr_);
+        });
+        size_t total = 0;
+        for (auto &v : vals) total += v.size();
+        values.reserve(total);
+        indices.reserve(total);
+        indptr.reserve(n_docs + 1);
+        indptr.push_back(0);
+        for (size_t k = 0; k < n_chunks; ++k) {
+            const int64_t base = static_cast<int64_t>(values.size());
+            values.insert(values.end(), vals[k].begin(), vals[k].end());
+            indices.insert(indices.end(), idx[k].begin(), idx[k].end());
+            for (size_t j = 1; j < ptr[k].size(); ++j) indptr.push_back(base + ptr[k][j]);
+        }
+    }
+    return nb::make_tuple(nb::none(), to_numpy(std::move(values)), to_numpy(std::move(indices)),
+                          to_numpy(std::move(indptr)));
 }
 
 std::vector<std::string> tokenize(nb::str s) {
@@ -242,11 +478,20 @@ NB_MODULE(_core, m) {
 
     nb::exception<NativeUnsupported>(m, "NativeUnsupported");
 
+    nb::class_<StopWords>(m, "StopWords", "Stop words prepared for count_vocab.")
+        .def("__init__", [](StopWords *self, nb::iterable words) {
+            new (self) StopWords();
+            fill_table(self->table, words);
+        })
+        .def("__len__", [](const StopWords &s) { return s.table.size(); });
+
     m.def("count_vocab", &count_vocab, nb::arg("docs"), nb::arg("decode"),
           nb::arg("decode_all"), nb::arg("lower"), nb::arg("preprocessor").none(),
           nb::arg("stop_words").none(), nb::arg("min_n"), nb::arg("max_n"),
-          nb::arg("fixed_vocab").none(),
-          "Count features of documents like CountVectorizer._count_vocab.\n\n"
+          nb::arg("fixed_vocab").none(), nb::arg("prune"), nb::arg("low"), nb::arg("high"),
+          nb::arg("n_threads"), nb::arg("min_parallel_bytes"),
+          "Count features of documents like CountVectorizer._count_vocab followed by\n"
+          "_limit_features (document-frequency bounds) and _sort_features.\n\n"
           "Returns (vocabulary or None, values int32, indices int32, indptr int64).");
     m.def("tokenize", &tokenize, nb::arg("s"),
           "Tokens of s under the default pattern r'(?u)\\b\\w\\w+\\b' (no lowercasing).");

@@ -1,0 +1,155 @@
+{
+  "meta": {
+    "python": "3.13.18",
+    "sklearn": "1.10.0",
+    "numpy": "2.5.5",
+    "vectorizerkit": "0.1.0.dev0",
+    "threads": 4,
+    "machine": "x86_64",
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "corpus": {
+      "docs": 20000,
+      "tokens_per_doc": 150,
+      "vocab": 30000,
+      "analyzer_tokens": 3000000,
+      "chars": 22976364,
+      "unseen_docs_for_transform": 5000
+    },
+    "repeat": 5
+  },
+  "results": [
+    {
+      "estimator": "CountVectorizer",
+      "params": {},
+      "fit_transform_s": {
+        "sklearn": 1.3743602479999026,
+        "vectorizerkit": 0.12762525600010122
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 458.12008266663423,
+        "vectorizerkit": 42.54175200003374
+      },
+      "fit_transform_speedup": 10.768716875277512,
+      "transform_s": {
+        "sklearn": 0.27582576100030565,
+        "vectorizerkit": 0.018086910000420175
+      },
+      "transform_speedup": 15.250021202842165,
+      "identical_output": true,
+      "n_features": 29999
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "ngram_range": "(1, 2)"
+      },
+      "fit_transform_s": {
+        "sklearn": 8.3845445930001,
+        "vectorizerkit": 0.9639781200003199
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 2794.8481976667003,
+        "vectorizerkit": 321.3260400001066
+      },
+      "fit_transform_speedup": 8.697857782287961,
+      "transform_s": {
+        "sklearn": 0.6933907709999403,
+        "vectorizerkit": 0.2673039860001154
+      },
+      "transform_speedup": 2.5940158296017364,
+      "identical_output": true,
+      "n_features": 1528008
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "stop_words": "english",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 1.658905443000549,
+        "vectorizerkit": 0.14444757499950356
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 552.968481000183,
+        "vectorizerkit": 48.14919166650118
+      },
+      "fit_transform_speedup": 11.484481086001272,
+      "transform_s": {
+        "sklearn": 0.29428306099998736,
+        "vectorizerkit": 0.022645731000011438
+      },
+      "transform_speedup": 12.995078895878377,
+      "identical_output": true,
+      "n_features": 29989
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": {},
+      "fit_transform_s": {
+        "sklearn": 1.534240304999912,
+        "vectorizerkit": 0.15970568699958676
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 511.41343499997066,
+        "vectorizerkit": 53.23522899986226
+      },
+      "fit_transform_speedup": 9.606672960893885,
+      "transform_s": {
+        "sklearn": 0.22280936400056817,
+        "vectorizerkit": 0.020031349999953818
+      },
+      "transform_speedup": 11.123032846067881,
+      "identical_output": true,
+      "n_features": 29999
+    },
+    {
+      "estimator": "CountVectorizer",
+      "params": {
+        "ngram_range": "(1, 2)",
+        "min_df": "2"
+      },
+      "fit_transform_s": {
+        "sklearn": 5.709893860000193,
+        "vectorizerkit": 0.48266322999916156
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 1903.2979533333976,
+        "vectorizerkit": 160.88774333305386
+      },
+      "fit_transform_speedup": 11.829974825325127,
+      "transform_s": {
+        "sklearn": 0.6104093290005039,
+        "vectorizerkit": 0.07975975799945445
+      },
+      "transform_speedup": 7.653099060364239,
+      "identical_output": true,
+      "n_features": 274728
+    },
+    {
+      "estimator": "TfidfVectorizer",
+      "params": {
+        "ngram_range": "(1, 3)",
+        "min_df": "2",
+        "sublinear_tf": "True"
+      },
+      "fit_transform_s": {
+        "sklearn": 10.752962656999443,
+        "vectorizerkit": 1.0694429390005098
+      },
+      "fit_transform_ns_per_token": {
+        "sklearn": 3584.320885666481,
+        "vectorizerkit": 356.4809796668366
+      },
+      "fit_transform_speedup": 10.054732482547456,
+      "transform_s": {
+        "sklearn": 1.1440611250000075,
+        "vectorizerkit": 0.13315087000046333
+      },
+      "transform_speedup": 8.59221667117929,
+      "identical_output": true,
+      "n_features": 370557
+    }
+  ]
+}

@@ -61,7 +61,7 @@ inline uint64_t hash_bytes(const char *p, size_t n) {
 
 class StringTable {
 public:
-    StringTable() { rehash(1024); }
+    StringTable() { rehash(16); }
 
     size_t size() const { return off_.size(); }
 
@@ -70,8 +70,10 @@ public:
     }
 
     // Returns the id of s, or -1.
-    int32_t find(std::string_view s) const {
-        const uint64_t h = hash_bytes(s.data(), s.size());
+    int32_t find(std::string_view s) const { return find(s, hash_bytes(s.data(), s.size())); }
+
+    // Same, with h == hash_bytes(s).
+    int32_t find(std::string_view s, uint64_t h) const {
         size_t i = h & mask_;
         for (;;) {
             const Slot &sl = slots_[i];
@@ -83,7 +85,11 @@ public:
 
     // Returns the id of s, inserting it with the next dense id if absent.
     int32_t get_or_insert(std::string_view s) {
-        const uint64_t h = hash_bytes(s.data(), s.size());
+        return get_or_insert(s, hash_bytes(s.data(), s.size()));
+    }
+
+    // Same, with h == hash_bytes(s).
+    int32_t get_or_insert(std::string_view s, uint64_t h) {
         size_t i = h & mask_;
         for (;;) {
             const Slot &sl = slots_[i];

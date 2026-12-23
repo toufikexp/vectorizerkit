@@ -1,18 +1,25 @@
 """Drop-in subclasses of scikit-learn's text vectorizers.
 
 Each class inherits scikit-learn's own class, so constructor signatures,
-parameter validation, get_params/set_params, pickling, min_df/max_df,
-max_features, feature sorting, binary, dtype and the TF-IDF weighting are
-scikit-learn's code. Only the per-token hot loop, ``_count_vocab``, is
+parameter validation, get_params/set_params, pickling, max_features, binary,
+dtype and the TF-IDF weighting are scikit-learn's code. ``_count_vocab`` is
 replaced by the native core when the configuration is one the core
-reproduces exactly; every other configuration runs scikit-learn's own
-implementation and emits a :class:`NativeFallbackWarning` naming the reason.
+reproduces exactly; when fitting, the core also applies the min_df/max_df
+bounds and the sort that ``_limit_features`` and ``_sort_features`` would
+apply, so those see an already-final vocabulary. Every other configuration
+runs scikit-learn's own implementation and logs the reason on the
+``vectorizerkit`` logger (DEBUG); :func:`set_fallback_warnings` turns that
+into a :class:`NativeFallbackWarning`.
 """
 
 from __future__ import annotations
 
+import logging
+import os
+import threading
 import warnings
 from itertools import compress
+from numbers import Integral
 
 import numpy as np
 import scipy.sparse as sp
@@ -27,24 +34,134 @@ __all__ = [
     "TfidfVectorizer",
     "HashingVectorizer",
     "NativeFallbackWarning",
+    "get_num_threads",
+    "set_num_threads",
+    "set_fallback_warnings",
 ]
+
+_log = logging.getLogger("vectorizerkit")
 
 # Patterns that the native tokenizer reproduces. For str patterns in
 # Python 3, (?u) is the default, so both spell the same regex.
 _NATIVE_TOKEN_PATTERNS = frozenset({r"(?u)\b\w\w+\b", r"\b\w\w+\b"})
 
 
+_INT32_MAX = int(np.iinfo(np.int32).max)
+
+# Inputs smaller than this run on one thread: starting threads costs more
+# than it saves. Results never depend on the thread count.
+_PARALLEL_MIN_BYTES = 1 << 20
+if os.environ.get("VECTORIZERKIT_PARALLEL_MIN_BYTES", "").strip().isdigit():
+    # For tests: run small inputs through the multi-threaded path too.
+    _PARALLEL_MIN_BYTES = int(os.environ["VECTORIZERKIT_PARALLEL_MIN_BYTES"])
+
+
+def _default_num_threads() -> int:
+    env = os.environ.get("VECTORIZERKIT_NUM_THREADS", "").strip()
+    if env:
+        try:
+            return max(1, int(env))
+        except ValueError:
+            pass
+    try:
+        n = len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        n = os.cpu_count() or 1
+    # Merging per-thread vocabularies is serial, so returns flatten out.
+    return max(1, min(n, 8))
+
+
+_num_threads = _default_num_threads()
+
+
+def get_num_threads() -> int:
+    """Number of threads the native core uses for large inputs."""
+    return _num_threads
+
+
+def set_num_threads(n: int) -> None:
+    """Set the number of threads the native core uses for large inputs.
+
+    The default is the number of available CPUs (at most 8), or the value of
+    the ``VECTORIZERKIT_NUM_THREADS`` environment variable. Output is
+    identical for every setting.
+    """
+    global _num_threads
+    if isinstance(n, bool) or not isinstance(n, Integral) or n < 1:
+        raise ValueError(f"n must be a positive integer, got {n!r}")
+    _num_threads = int(n)
+
+
+# Vocabularies returned by the native fit are already in scikit-learn's
+# sorted state (values are sorted ranks, insertion order is first-seen, the
+# matrix uses those columns). _count_vocab records that in this attribute and
+# _sort_features then skips the O(V) re-sort, which would be a no-op. The
+# attribute is removed again by the last step of fit (and left out of pickles).
+_PRESORTED_ATTR = "_vectorizerkit_presorted"
+
+# Below this many features scikit-learn's own _sort_features and
+# _limit_features loops are faster than the vectorized versions.
+_SMALL_VOCAB = 2000
+
+
+# Native copies of immutable stop-word sets (scikit-learn's English list is
+# one frozenset object), keyed by identity; each entry holds its set alive.
+_stop_cache: dict[int, tuple[frozenset, object]] = {}
+_stop_cache_lock = threading.Lock()
+
+
+def _native_stop_words(stop_words):
+    if stop_words is None:
+        return None
+    if type(stop_words) is not frozenset:
+        return list(stop_words)
+    key = id(stop_words)
+    with _stop_cache_lock:
+        hit = _stop_cache.get(key)
+        if hit is not None and hit[0] is stop_words:
+            return hit[1]
+    native = _core.StopWords(stop_words)
+    with _stop_cache_lock:
+        if len(_stop_cache) >= 16:
+            _stop_cache.clear()
+        _stop_cache[key] = (stop_words, native)
+    return native
+
+
 class NativeFallbackWarning(UserWarning):
     """The requested configuration ran on scikit-learn's implementation."""
 
 
+def _env_flag(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+_fallback_warnings = _env_flag("VECTORIZERKIT_FALLBACK_WARNINGS")
+
+
+def set_fallback_warnings(enabled: bool) -> None:
+    """Emit a :class:`NativeFallbackWarning` whenever scikit-learn's code runs.
+
+    Off by default, so that the classes raise exactly the warnings
+    scikit-learn raises (code that turns warnings into errors keeps working).
+    The reason is always logged on the ``vectorizerkit`` logger at DEBUG
+    level. The ``VECTORIZERKIT_FALLBACK_WARNINGS=1`` environment variable
+    sets the initial value.
+    """
+    global _fallback_warnings
+    _fallback_warnings = bool(enabled)
+
+
 def _fallback(cls_name: str, reason: str) -> None:
-    warnings.warn(
+    if not (_fallback_warnings or _log.isEnabledFor(logging.DEBUG)):
+        return
+    msg = (
         f"{cls_name}: {reason}; using scikit-learn's implementation "
-        "(results are identical, speed is scikit-learn's).",
-        NativeFallbackWarning,
-        stacklevel=4,
+        "(results are identical, speed is scikit-learn's)."
     )
+    _log.debug(msg)
+    if _fallback_warnings:
+        warnings.warn(msg, NativeFallbackWarning, stacklevel=4)
 
 
 class _NativeCountMixin:
@@ -62,11 +179,18 @@ class _NativeCountMixin:
         return None
 
     def _count_vocab(self, raw_documents, fixed_vocab):
-        name = type(self).__name__
-        reason = self._native_unsupported_reason()
-        if reason is not None:
-            _fallback(name, reason)
+        if not fixed_vocab:
+            self.__dict__.pop(_PRESORTED_ATTR, None)
+        # Configurations the core does not support pay only this check.
+        if not (
+            self.analyzer == "word"
+            and self.tokenizer is None
+            and self.token_pattern in _NATIVE_TOKEN_PATTERNS
+        ):
+            if _fallback_warnings or _log.isEnabledFor(logging.DEBUG):
+                _fallback(type(self).__name__, self._native_unsupported_reason())
             return super()._count_vocab(raw_documents, fixed_vocab)
+        name = type(self).__name__
 
         # Same validation and stop-word consistency warning as scikit-learn.
         self.build_analyzer()
@@ -80,17 +204,26 @@ class _NativeCountMixin:
             preprocessor = self.build_preprocessor()
             lower = False
 
-        stop_words = self.get_stop_words()
-        if stop_words is not None:
-            stop_words = list(stop_words)
+        stop_words = _native_stop_words(self.get_stop_words())
 
         min_n, max_n = (int(v) for v in self.ngram_range)
 
         fixed = None
+        prune, low, high = False, 0.0, 0.0
         if fixed_vocab:
             fixed = self.vocabulary_
             if type(fixed) is not dict:
                 fixed = dict(fixed)
+        else:
+            # The same document-count bounds CountVectorizer.fit_transform
+            # computes next. If they are inconsistent, scikit-learn raises
+            # after counting, so nothing is pruned here.
+            n_doc = len(docs)
+            max_df, min_df = self.max_df, self.min_df
+            high = max_df if isinstance(max_df, Integral) else max_df * n_doc
+            low = min_df if isinstance(min_df, Integral) else min_df * n_doc
+            prune = not high < low
+            low, high = float(low), float(high)
 
         try:
             vocab, values, j_indices, indptr = _core.count_vocab(
@@ -103,6 +236,11 @@ class _NativeCountMixin:
                 min_n,
                 max_n,
                 fixed,
+                prune,
+                low,
+                high,
+                _num_threads,
+                _PARALLEL_MIN_BYTES,
             )
         except _core.NativeUnsupported as exc:
             _fallback(name, str(exc))
@@ -118,7 +256,7 @@ class _NativeCountMixin:
                 )
 
         # Mirror scikit-learn's index dtype choice and matrix construction.
-        if indptr[-1] > np.iinfo(np.int32).max:
+        if indptr[-1] > _INT32_MAX:
             if _IS_32BIT:
                 raise ValueError(
                     (
@@ -138,8 +276,19 @@ class _NativeCountMixin:
             shape=(len(indptr) - 1, len(vocabulary)),
             dtype=self.dtype,
         )
-        X.sort_indices()
+        if fixed_vocab:
+            # Rows come out sorted by column; record it as sort_indices() would.
+            X.has_sorted_indices = True
+        else:
+            # Rows are in first-seen order, as scikit-learn leaves them after
+            # remapping ids in _sort_features; no sorted-indices flag is cached.
+            self.__dict__[_PRESORTED_ATTR] = vocabulary
         return vocabulary, _align_api_if_sparse(X)
+
+    def __getstate__(self):
+        state = super().__getstate__()
+        state.pop(_PRESORTED_ATTR, None)
+        return state
 
 
 class _FastPostprocessMixin:
@@ -152,6 +301,17 @@ class _FastPostprocessMixin:
     """
 
     def _sort_features(self, X, vocabulary):
+        if self.__dict__.get(_PRESORTED_ATTR) is vocabulary:
+            if self.max_features is None:  # last step of fit
+                del self.__dict__[_PRESORTED_ATTR]
+            # Already sorted; only make the values plain ints, as sklearn's
+            # sort leaves them (pruning may have made them numpy ints).
+            vals = list(vocabulary.values())
+            if vals and type(vals[0]) is not int:
+                vocabulary.update(zip(list(vocabulary), map(int, vals)))
+            return X
+        if len(vocabulary) < _SMALL_VOCAB:
+            return super()._sort_features(X, vocabulary)
         terms = list(vocabulary)
         old = np.fromiter(vocabulary.values(), dtype=np.intp, count=len(terms))
         rank = dict(zip(sorted(terms), range(len(terms))))
@@ -163,6 +323,16 @@ class _FastPostprocessMixin:
         return X
 
     def _limit_features(self, X, vocabulary, high=None, low=None, limit=None):
+        presorted = self.__dict__.get(_PRESORTED_ATTR) is vocabulary
+        if not presorted and len(vocabulary) < _SMALL_VOCAB:
+            return super()._limit_features(X, vocabulary, high, low, limit)
+        try:
+            return self._limit_features_impl(X, vocabulary, high, low, limit, presorted)
+        finally:
+            if limit is not None:  # last step of fit
+                self.__dict__.pop(_PRESORTED_ATTR, None)
+
+    def _limit_features_impl(self, X, vocabulary, high, low, limit, presorted):
         if high is None and low is None and limit is None:
             return X, set()
 
@@ -178,6 +348,24 @@ class _FastPostprocessMixin:
             new_mask = np.zeros(len(dfs), dtype=bool)
             new_mask[np.where(mask)[0][mask_inds]] = True
             mask = new_mask
+
+        if (
+            len(mask) > 0
+            and X.indices.dtype == np.int32
+            and presorted
+            and mask.all()
+        ):
+            # Nothing is removed: sklearn's X[:, kept_indices] equals X, and
+            # this X caches no sorted-indices flag, like that fresh matrix.
+            if limit is not None:
+                # Last step of fit: values become numpy ints, as in sklearn.
+                terms = list(vocabulary)
+                old = np.fromiter(vocabulary.values(), dtype=np.intp, count=len(terms))
+                vocabulary.update(zip(terms, old.astype(np.int64)))
+            # Otherwise _sort_features runs next and resets them to int.
+            return X
+        if len(vocabulary) < _SMALL_VOCAB:
+            return super()._limit_features(X, vocabulary, high, low, limit)
 
         new_indices = np.cumsum(mask) - 1  # maps old indices to new
         terms = list(vocabulary)
@@ -204,8 +392,5 @@ class TfidfVectorizer(_NativeCountMixin, _FastPostprocessMixin, _sktext.TfidfVec
 
 
 class HashingVectorizer(_sktext.HashingVectorizer):
+    # scikit-learn's implementation, unchanged (not native yet).
     __doc__ = _sktext.HashingVectorizer.__doc__
-
-    def transform(self, X):
-        _fallback(type(self).__name__, "HashingVectorizer is not native yet")
-        return super().transform(X)
