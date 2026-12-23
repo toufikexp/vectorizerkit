@@ -10,7 +10,7 @@
 #include <string_view>
 #include <vector>
 
-namespace nativevec {
+namespace vectorizerkit {
 
 inline uint64_t mix64(uint64_t x) {
     x ^= x >> 32;
@@ -138,4 +138,4 @@ private:
     size_t mask_ = 0;
 };
 
-}  // namespace nativevec
+}  // namespace vectorizerkit

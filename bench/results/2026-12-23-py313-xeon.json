@@ -3,7 +3,7 @@
     "python": "3.13.18",
     "sklearn": "1.10.0",
     "numpy": "2.5.5",
-    "nativevec": "0.1.0.dev0",
+    "vectorizerkit": "0.1.0.dev0",
     "machine": "x86_64",
     "cpu": "Intel(R) Xeon(R) Processor @ 2.80GHz",
     "cpus": 4,
@@ -23,16 +23,16 @@
       "params": {},
       "fit_transform_s": {
         "sklearn": 3.6716208199998164,
-        "nativevec": 0.590012545000036
+        "vectorizerkit": 0.590012545000036
       },
       "fit_transform_ns_per_token": {
         "sklearn": 1223.8736066666054,
-        "nativevec": 196.67084833334533
+        "vectorizerkit": 196.67084833334533
       },
       "fit_transform_speedup": 6.222953818718537,
       "transform_s": {
         "sklearn": 0.6109832030001598,
-        "nativevec": 0.11459137400015607
+        "vectorizerkit": 0.11459137400015607
       },
       "transform_speedup": 5.331842892461764,
       "identical_output": true,
@@ -45,16 +45,16 @@
       },
       "fit_transform_s": {
         "sklearn": 16.064502750999964,
-        "nativevec": 10.476427333999936
+        "vectorizerkit": 10.476427333999936
       },
       "fit_transform_ns_per_token": {
         "sklearn": 5354.8342503333215,
-        "nativevec": 3492.1424446666456
+        "vectorizerkit": 3492.1424446666456
       },
       "fit_transform_speedup": 1.5333951392823226,
       "transform_s": {
         "sklearn": 1.0084735039999941,
-        "nativevec": 0.4541194999999334
+        "vectorizerkit": 0.4541194999999334
       },
       "transform_speedup": 2.2207227480875456,
       "identical_output": true,
@@ -68,16 +68,16 @@
       },
       "fit_transform_s": {
         "sklearn": 2.837842810999973,
-        "nativevec": 0.6571479750000435
+        "vectorizerkit": 0.6571479750000435
       },
       "fit_transform_ns_per_token": {
         "sklearn": 945.9476036666578,
-        "nativevec": 219.0493250000145
+        "vectorizerkit": 219.0493250000145
       },
       "fit_transform_speedup": 4.318422819456737,
       "transform_s": {
         "sklearn": 0.8571196560001226,
-        "nativevec": 0.09013756099989223
+        "vectorizerkit": 0.09013756099989223
       },
       "transform_speedup": 9.509017622533046,
       "identical_output": true,
@@ -88,16 +88,16 @@
       "params": {},
       "fit_transform_s": {
         "sklearn": 3.1829150850001042,
-        "nativevec": 0.654947163000088
+        "vectorizerkit": 0.654947163000088
       },
       "fit_transform_ns_per_token": {
         "sklearn": 1060.9716950000347,
-        "nativevec": 218.31572100002936
+        "vectorizerkit": 218.31572100002936
       },
       "fit_transform_speedup": 4.859804370203336,
       "transform_s": {
         "sklearn": 0.6114944020000621,
-        "nativevec": 0.10092496400011441
+        "vectorizerkit": 0.10092496400011441
       },
       "transform_speedup": 6.058901363585019,
       "identical_output": true,

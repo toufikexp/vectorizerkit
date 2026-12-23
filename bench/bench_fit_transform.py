@@ -1,4 +1,4 @@
-"""Time fit_transform/transform of nativevec against scikit-learn.
+"""Time fit_transform/transform of vectorizerkit against scikit-learn.
 
 Corpus: synthetic documents of a fixed token count drawn from a Zipf(1)
 distribution over a random lowercase vocabulary, joined by spaces with light
@@ -26,7 +26,7 @@ import numpy as np
 import sklearn
 from sklearn.feature_extraction import text as sk
 
-import nativevec as nv
+import vectorizerkit as nv
 
 
 def make_corpus(n_docs, n_tokens, vocab_size, seed):
@@ -107,13 +107,13 @@ def main():
             {
                 "estimator": cls_name,
                 "params": {k: str(v) for k, v in params.items()},
-                "fit_transform_s": {"sklearn": t_sk, "nativevec": t_nv},
+                "fit_transform_s": {"sklearn": t_sk, "vectorizerkit": t_nv},
                 "fit_transform_ns_per_token": {
                     "sklearn": t_sk / n_tok * 1e9,
-                    "nativevec": t_nv / n_tok * 1e9,
+                    "vectorizerkit": t_nv / n_tok * 1e9,
                 },
                 "fit_transform_speedup": t_sk / t_nv,
-                "transform_s": {"sklearn": tt_sk, "nativevec": tt_nv},
+                "transform_s": {"sklearn": tt_sk, "vectorizerkit": tt_nv},
                 "transform_speedup": tt_sk / tt_nv,
                 "identical_output": bool(ok),
                 "n_features": int(X_sk.shape[1]),
@@ -132,7 +132,7 @@ def main():
         "python": sys.version.split()[0],
         "sklearn": sklearn.__version__,
         "numpy": np.__version__,
-        "nativevec": nv.__version__,
+        "vectorizerkit": nv.__version__,
         "machine": platform.machine(),
         "cpu": _cpu_name(),
         "cpus": os.cpu_count(),

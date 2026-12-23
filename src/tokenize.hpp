@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-namespace nativevec {
+namespace vectorizerkit {
 
 class WordTable {
 public:
@@ -75,4 +75,4 @@ inline void tokenize_default(const WordTable &wt, const char *s, size_t n,
     if (run_cps >= 2) out.emplace_back(s + run_start, n - run_start);
 }
 
-}  // namespace nativevec
+}  // namespace vectorizerkit

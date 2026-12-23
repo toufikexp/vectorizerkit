@@ -13,4 +13,4 @@ find_package(nanobind CONFIG REQUIRED)
 nanobind_add_module(_core NB_STATIC FREE_THREADED src/core.cpp)
 target_include_directories(_core PRIVATE src)
 
-install(TARGETS _core LIBRARY DESTINATION nativevec)
+install(TARGETS _core LIBRARY DESTINATION vectorizerkit)

@@ -1,4 +1,4 @@
-"""nativevec: native drop-in replacements for scikit-learn's text vectorizers."""
+"""vectorizerkit: native drop-in replacements for scikit-learn's text vectorizers."""
 
 from ._vectorizers import (
     CountVectorizer,

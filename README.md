@@ -1,11 +1,11 @@
-# nativevec
+# vectorizerkit
 
 Native (C++17, nanobind) drop-in replacements for scikit-learn's
 `CountVectorizer`, `TfidfVectorizer` and `HashingVectorizer`, with output
 checked bit-for-bit against scikit-learn.
 
 ```python
-from nativevec import CountVectorizer, TfidfVectorizer, HashingVectorizer
+from vectorizerkit import CountVectorizer, TfidfVectorizer, HashingVectorizer
 ```
 
 ## Design
@@ -65,7 +65,7 @@ src/core.cpp        nanobind module: count_vocab(), tokenize()
 src/counter.hpp     document-term counting, sklearn feature order and ids
 src/tokenize.hpp    \b\w\w+\b tokenizer over UTF-8
 src/vocab.hpp       open-addressing string table
-python/nativevec/   drop-in classes, fallback logic
+python/vectorizerkit/   drop-in classes, fallback logic
 tests/              parity suite against scikit-learn
 bench/              fit_transform/transform benchmark and recorded results
 ```

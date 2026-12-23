@@ -1,4 +1,4 @@
-"""Bit-for-bit parity of nativevec against scikit-learn.
+"""Bit-for-bit parity of vectorizerkit against scikit-learn.
 
 Every case fits both implementations on the same corpus and compares the
 matrix type, shape, dtypes, indptr/indices/data arrays, vocabulary_ (content
@@ -21,8 +21,8 @@ import sklearn
 from sklearn.base import clone
 from sklearn.feature_extraction import text as sk
 
-import nativevec as nv
-from nativevec import _core
+import vectorizerkit as nv
+from vectorizerkit import _core
 
 from corpora import CORPORA, TRICKY, edge_docs, synthetic
 

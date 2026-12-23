@@ -1,4 +1,4 @@
-// Native counting core for nativevec.
+// Native counting core for vectorizerkit.
 //
 // count_vocab() replaces scikit-learn's CountVectorizer._count_vocab for the
 // "word" analyzer with the default token pattern. It reproduces the Python
@@ -29,7 +29,7 @@
 #include "counter.hpp"
 
 namespace nb = nanobind;
-using namespace nativevec;
+using namespace vectorizerkit;
 
 namespace {
 
@@ -235,7 +235,7 @@ std::vector<std::string> tokenize(nb::str s) {
 }  // namespace
 
 NB_MODULE(_core, m) {
-    m.doc() = "Native counting core for nativevec";
+    m.doc() = "Native counting core for vectorizerkit";
     g_word_table.fill([](uint32_t ch) {
         return Py_UNICODE_ISALNUM(static_cast<Py_UCS4>(ch)) || ch == '_';
     });

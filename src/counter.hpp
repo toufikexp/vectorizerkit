@@ -10,7 +10,7 @@
 #include "tokenize.hpp"
 #include "vocab.hpp"
 
-namespace nativevec {
+namespace vectorizerkit {
 
 class Counter {
 public:
@@ -149,4 +149,4 @@ private:
     std::string scratch_;
 };
 
-}  // namespace nativevec
+}  // namespace vectorizerkit
