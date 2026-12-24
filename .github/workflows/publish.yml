@@ -1,8 +1,9 @@
 name: Publish to PyPI
 
-# Runs only when a maintainer starts it from the Actions tab. It rebuilds and
-# retests everything (the CI workflow), then uploads to PyPI with trusted
-# publishing, so no token is stored in the repository.
+# Runs only when a maintainer starts it from the Actions tab. It uploads the
+# packages that the CI workflow built and tested for this exact commit, with
+# trusted publishing, so no token is stored in the repository. If CI has not
+# fully passed for the commit, nothing is uploaded.
 
 on:
   workflow_dispatch:
@@ -16,9 +17,15 @@ permissions:
   contents: read
 
 jobs:
-  check-version:
-    name: Check the version
+  check:
+    name: Check the version and the tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,25 +40,41 @@ jobs:
           test "$BRANCH" = refs/heads/main || { echo "::error::Publish from main only"; exit 1; }
           test "$VERSION" = "$code" || { echo "::error::The versions differ"; exit 1; }
           case "$code" in *dev*) echo "::error::This is a development version"; exit 1;; esac
-
-  build:
-    name: Build and test
-    needs: check-version
-    uses: ./.github/workflows/ci.yml
+      - name: Find the CI run that passed for this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
+          test -n "$run" || { echo "::error::CI has not passed for this commit yet"; exit 1; }
+          echo "CI run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Upload
-    needs: build
+    needs: check
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
       name: pypi
       url: https://pypi.org/project/vectorizerkit/
     permissions:
+      actions: read
       id-token: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          run-id: ${{ needs.check.outputs.run }}
+          github-token: ${{ github.token }}
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@aef6c9b6e301dc803e1bc9133e9ce67ae9b0906b # v1.14.3
+      - name: Check that every file is there
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          ls -l dist
+          test "$(ls dist | wc -l)" -eq 37
+          test "$(ls "dist/vectorizerkit-$VERSION"-*.whl | wc -l)" -eq 36
+          test -f "dist/vectorizerkit-$VERSION.tar.gz"
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
