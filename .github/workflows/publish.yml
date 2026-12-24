@@ -1,9 +1,11 @@
 name: Publish to PyPI
 
 # Runs only when a maintainer starts it from the Actions tab. It uploads the
-# packages that the CI workflow built and tested for this exact commit, with
-# trusted publishing, so no token is stored in the repository. If CI has not
-# fully passed for the commit, nothing is uploaded.
+# packages that the CI workflow built and tested for this code, with trusted
+# publishing, so no token is stored in the repository. Commits that only change
+# .github do not change the packages, so the run may belong to an earlier
+# commit if everything outside .github is identical. If CI has not fully
+# passed for the code, nothing is uploaded.
 
 on:
   workflow_dispatch:
@@ -30,6 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Compare with the version in the code
         env:
           VERSION: ${{ inputs.version }}
@@ -40,14 +43,19 @@ jobs:
           test "$BRANCH" = refs/heads/main || { echo "::error::Publish from main only"; exit 1; }
           test "$VERSION" = "$code" || { echo "::error::The versions differ"; exit 1; }
           case "$code" in *dev*) echo "::error::This is a development version"; exit 1;; esac
-      - name: Find the CI run that passed for this commit
+      - name: Find the CI run that passed for this code
         id: ci
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success" --jq '.workflow_runs[0].id // empty')
-          test -n "$run" || { echo "::error::CI has not passed for this commit yet"; exit 1; }
-          echo "CI run $run"
+          run=
+          for commit in $(git rev-list "$GITHUB_SHA"); do
+            git diff --quiet "$commit" "$GITHUB_SHA" -- . ':(exclude).github' || break
+            run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$commit&event=push&status=success" --jq '.workflow_runs[0].id // empty')
+            test -z "$run" || break
+          done
+          test -n "$run" || { echo "::error::CI has not passed for this code yet"; exit 1; }
+          echo "Packages from CI run $run, commit $commit"
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   publish:
