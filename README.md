@@ -2,7 +2,8 @@
 
 Fast C++ drop-in replacements for scikit-learn's `CountVectorizer`,
 `TfidfVectorizer` and `HashingVectorizer`: same classes, same parameters,
-identical output, typically 6 to 17 times faster to fit on large text sets.
+identical output, 6 to 14 times faster to fit on public text datasets with 4
+threads and 3 to 7 times faster with one.
 
 ```bash
 pip install vectorizerkit
@@ -33,23 +34,28 @@ every system and Python version that has a wheel. See
 
 ## Speed
 
-`fit_transform` on synthetic text (20,000 documents for the word analyzer,
-5,000 for the char analyzers), 4 threads, Python 3.13:
+`fit_transform` on public datasets, median of 3 runs, 4-vCPU Xeon, Python 3.13:
 
-| Configuration | scikit-learn | vectorizerkit | Speedup |
-|---|---:|---:|---:|
-| `CountVectorizer()` | 2.82 s | 0.21 s | 13.5x |
-| `CountVectorizer(ngram_range=(1, 2))` | 12.10 s | 1.40 s | 8.6x |
-| `TfidfVectorizer()` | 2.39 s | 0.22 s | 10.7x |
-| `HashingVectorizer()` | 1.91 s | 0.12 s | 16.0x |
-| `HashingVectorizer(ngram_range=(1, 2))` | 4.28 s | 0.25 s | 17.4x |
-| `CountVectorizer(analyzer="char", ngram_range=(1, 3))` | 4.75 s | 0.40 s | 11.9x |
-| `TfidfVectorizer(analyzer="char_wb", ngram_range=(2, 4), min_df=2)` | 9.38 s | 0.90 s | 10.5x |
+| Dataset | Configuration | scikit-learn | 1 thread | 4 threads |
+|---|---|---:|---:|---:|
+| AG News, 120,000 news items | `TfidfVectorizer()` | 3.95 s | 0.82 s (4.8x) | 0.38 s (10.5x) |
+| AG News | `TfidfVectorizer(ngram_range=(1, 2), min_df=2, sublinear_tf=True)` | 11.7 s | 2.25 s (5.2x) | 1.03 s (11.3x) |
+| AG News | `TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), min_df=2)` | 33.1 s | 7.36 s (4.5x) | 3.48 s (9.5x) |
+| DBpedia, 560,000 abstracts | `CountVectorizer(ngram_range=(1, 2))` | 82.5 s | 18.3 s (4.5x) | 8.64 s (9.5x) |
+| DBpedia | `HashingVectorizer()` | 16.5 s | 3.50 s (4.7x) | 1.64 s (10.1x) |
+| WikiText-103, 26,586 long articles | `CountVectorizer()` | 51.3 s | 16.0 s (3.2x) | 8.24 s (6.2x) |
 
-Small batches gain less: from about the same speed on a single document to 3 to
-5 times faster on 1,000. Fitting with n-grams can use more memory than
-scikit-learn, up to about 45% in the cases measured. The full tables,
-including `transform` and memory, are in
+Only the vectorizer gets faster. Training a classifier on AG News took
+9.7 s instead of 20.6 s with `LinearSVC`, and 42 s instead of 50 s with the slower
+`LogisticRegression`, with identical predictions.
+
+Fitting can use more memory than scikit-learn: usually up to about 1.5 times,
+and 3.2 times in the worst case measured, 480 MB of long articles. Small
+batches gain less speed: from about the same on a single document to 3 to 5 times
+on 1,000.
+
+All cases, `transform` and the script that downloads the data and repeats
+the comparison are in
 [benchmarks](https://github.com/toufikexp/vectorizerkit/blob/main/docs/benchmarks.md).
 
 ## What runs natively

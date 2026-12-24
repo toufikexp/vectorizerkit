@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Benchmark on public datasets (`bench/bench_real_datasets.py`). The README's
+  speed and memory figures now come from it.
+
 ## 0.1.0
 
 First release.
