@@ -27,10 +27,12 @@ def test_sklearn_text_suite(threads, tmp_path):
     env["PYTHONPATH"] = os.pathsep.join([str(HERE), env.get("PYTHONPATH", "")])
     env["VECTORIZERKIT_NUM_THREADS"] = threads
     env["VECTORIZERKIT_PARALLEL_MIN_BYTES"] = "0"
+    env["PYTHONIOENCODING"] = "utf-8"
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "sklearn_suite_plugin",
          "-p", "no:cacheprovider", "--rootdir", str(tmp_path), str(SUITE)],
         cwd=tmp_path, env=env, capture_output=True, text=True,
+        encoding="utf-8", errors="replace",
     )
     tail = "\n".join(proc.stdout.splitlines()[-30:])
     assert proc.returncode == 0, tail

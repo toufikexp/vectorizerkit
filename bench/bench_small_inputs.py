@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import json
 import statistics
-import sys
 import time
 import warnings
 
@@ -23,8 +22,7 @@ from sklearn.feature_extraction import text as sk
 
 import vectorizerkit as nv
 
-sys.path.insert(0, __file__.rsplit("/", 1)[0])
-from bench_fit_transform import make_corpus, same  # noqa: E402
+from bench_fit_transform import make_corpus, same
 
 CASES = [
     ("CountVectorizer", {}, True),

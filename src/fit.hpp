@@ -126,18 +126,18 @@ inline void count_chunk(const WordTable &wt, const FitParams &p, const std::stri
             if (p.stop && p.stop->find(t) >= 0) continue;
             ids.push_back(static_cast<uint32_t>(c.toks.get_or_insert(t)));
         }
-        const long n_tok = static_cast<long>(ids.size());
-        long lo = p.min_n;
+        const int64_t n_tok = static_cast<int64_t>(ids.size());
+        int64_t lo = p.min_n;
         if (p.min_n == 1) {
             for (uint32_t t : ids) feature(c.feats.unigram(t));
             lo = 2;
         }
-        const long hi = std::min<long>(p.max_n, n_tok);
-        for (long n = lo; n <= hi; ++n) {
+        const int64_t hi = std::min<int64_t>(p.max_n, n_tok);
+        for (int64_t n = lo; n <= hi; ++n) {
             if (n == 2) {
-                for (long i = 0; i + 1 < n_tok; ++i) feature(c.feats.pair(ids[i], ids[i + 1]));
+                for (int64_t i = 0; i + 1 < n_tok; ++i) feature(c.feats.pair(ids[i], ids[i + 1]));
             } else {
-                for (long i = 0; i + n <= n_tok; ++i)
+                for (int64_t i = 0; i + n <= n_tok; ++i)
                     feature(c.feats.seq(&ids[i], static_cast<uint32_t>(n)));
             }
         }

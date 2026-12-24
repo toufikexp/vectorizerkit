@@ -156,7 +156,9 @@ class _ReadOnce:
 
 
 def _documents(est, raw_documents):
-    docs = raw_documents if isinstance(raw_documents, list) else list(raw_documents)
+    # A copy even of a list: preprocessors and other threads may change the
+    # caller's list while the core walks it.
+    docs = list(raw_documents)
     if est.input == "file":  # a str (checked by _analyzer_mode)
         docs = [_ReadOnce(d) for d in docs]
     return docs
@@ -468,7 +470,9 @@ class _FastPostprocessMixin:
                 # Last step of fit: values become numpy ints, as in sklearn.
                 terms = list(vocabulary)
                 old = np.fromiter(vocabulary.values(), dtype=np.intp, count=len(terms))
-                vocabulary.update(zip(terms, old.astype(np.int64)))
+                # (np.int_ is the type np.cumsum gives there: C long with
+                # numpy 1.x, which is 32-bit on Windows.)
+                vocabulary.update(zip(terms, old.astype(np.int_)))
             # Otherwise _sort_features runs next and resets them to int.
             return X
         if len(vocabulary) < _SMALL_VOCAB:

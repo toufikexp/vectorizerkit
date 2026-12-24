@@ -158,14 +158,19 @@ struct FixedVocab {
         hold.reserve(n);
         keys.reserve(n);
         cols.reserve(n);
-        Py_ssize_t pos = 0;
-        PyObject *k, *v;
-        while (PyDict_Next(dict, &pos, &k, &v)) {
-            std::string_view sv;
-            if (!PyUnicode_Check(k) || !utf8_view(k, sv)) continue;
-            cols.push_back(static_cast<int32_t>(value_index(v, n_features)));
-            keys.push_back(sv);
-            hold.push_back(nb::borrow(k));
+        {
+            // PyDict_Next returns borrowed references; on free-threaded
+            // builds the dict must stay locked while they are read.
+            nb::ft_object_guard guard(dict);
+            Py_ssize_t pos = 0;
+            PyObject *k, *v;
+            while (PyDict_Next(dict, &pos, &k, &v)) {
+                std::string_view sv;
+                if (!PyUnicode_Check(k) || !utf8_view(k, sv)) continue;
+                cols.push_back(static_cast<int32_t>(value_index(v, n_features)));
+                keys.push_back(sv);
+                hold.push_back(nb::borrow(k));
+            }
         }
         const int t = keys.size() < 50000 ? 1 : std::max(1, n_threads);
         shards.assign(static_cast<size_t>(t), Shard{});
